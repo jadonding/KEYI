@@ -6,19 +6,15 @@ extension InputSession {
     /// re-entrant callbacks that a remote `insertText` can trigger.
     func commitToClient(_ text: String, client: any IMKTextInput) {
         guard !isDeliveringToClient else { return }
-        // Resolve the range this commit replaces before resetting state, so the
-        // insertion point never moves as a side effect of clearing.
-        let markedRange = client.markedRange()
         // Drop the composition state before touching the client so a callback
         // arriving during insertText cannot see a half-committed composition.
         resetCompositionState()
         isDeliveringToClient = true
         defer { isDeliveringToClient = false }
-        // IMK replacement-range semantics: when the client still holds our
-        // marked text, the commit replaces exactly that range. Clearing the
-        // marked text with a separate empty setMarkedText first would relocate
-        // the insertion point and can deliver the text twice.
-        client.insertText(text, replacementRange: markedRange)
+        // The commit replaces the client's own marked text (`replacesMarkedText`).
+        // Clearing the marked text with a separate empty setMarkedText first would
+        // relocate the insertion point and can deliver the text twice.
+        client.insertText(text, replacementRange: Self.replacesMarkedText)
         noteTyped(text, client: client)
         keyCommitLog? += text
         KeyiCandidatePanel.hideForSession(owner: ownerIdentifier)
@@ -63,6 +59,14 @@ extension InputSession {
         resetCompositionState()
         KeyiCandidatePanel.hideForSession(owner: ownerIdentifier)
     }
+
+    /// 上屏和重画标记文字时给宿主的替换范围：不指定（NSNotFound），由宿主替换它自己记的那段标记文字
+    /// （没有标记文字时插在光标处），鼠须管等输入法都这样。不能把 `client.markedRange()` 读回来的范围
+    /// 再交回去：Chromium/Electron 的这个范围是渲染进程晚一步才报的，连着按键（尤其是退格，标记文字
+    /// 在变短）时读到的还是上一下的，比真正的标记文字长或位置不对；宿主照着它先选中再替换，
+    /// 前面已经上屏的字就跟着没了（用户 2026-12-01「删一小部分，整段没了」）。
+    /// `markedRange()` 只用来读：定位候选窗、核对标记文字还归不归我们。
+    static let replacesMarkedText = NSRange(location: NSNotFound, length: 0)
 
     func resetCompositionState() {
         addressShownPrefix = ""

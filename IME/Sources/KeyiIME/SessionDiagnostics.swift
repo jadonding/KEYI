@@ -296,17 +296,17 @@ func runSessionDiagnostics() -> Never {
     )
 
     // (3) IMK replacement-range semantics: committing must replace the client's
-    // marked range rather than clear it and then insert somewhere else.
+    // marked text rather than clear it and then insert somewhere else. The range is
+    // left to the client (NSNotFound): one read back from it can be out of date.
     let anchored = KeyiDiagnosticTextClient(documentText: "abc")
     KeyiSessionDiagnostics.activate(session, client: anchored)
     _ = KeyiSessionDiagnostics.typeText("nihao", into: session, client: anchored)
-    let markedBeforeCommit = anchored.markedRange()
     _ = KeyiSessionDiagnostics.sendKey(
         36, characters: "\r", into: session, client: anchored
     )
     expect(
-        anchored.lastInsertReplacementRange == markedBeforeCommit,
-        "round2: commit replaces the marked range (got \(anchored.lastInsertReplacementRange), expected \(markedBeforeCommit))"
+        anchored.lastInsertReplacementRange.location == NSNotFound,
+        "round2: commit leaves the replaced range to the client (got \(anchored.lastInsertReplacementRange))"
     )
     expect(
         anchored.documentText == "abcnihao",

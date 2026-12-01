@@ -29,6 +29,10 @@ public final class KeyiDiagnosticTextClient: NSObject, IMKTextInput {
     /// this makes the mock behave that way so the candidate-anchor fallback can
     /// be exercised.
     public var suppressesMarkedRange = false
+    /// Chromium/Electron 一类宿主的标记范围是渲染进程晚一步报回来的：连着按键（尤其是退格）时，
+    /// 输入法读到的还是上一下的范围，比真正的标记文字长、甚至盖住前面已经上屏的字。设了它之后
+    /// `markedRange()` 就报这个过时的范围；写回时照给的范围替换，和真实宿主一样。
+    public var staleMarkedRange: NSRange?
     /// Terminals and some other hosts cannot read their text back. Setting this makes
     /// `attributedSubstring` return nil, so the session has to rely on what it typed.
     public var refusesTextReads = false
@@ -112,6 +116,9 @@ public final class KeyiDiagnosticTextClient: NSObject, IMKTextInput {
     public func markedRange() -> NSRange {
         if suppressesMarkedRange {
             return NSRange(location: NSNotFound, length: 0)
+        }
+        if let staleMarkedRange, markedDocumentRange.location != NSNotFound {
+            return staleMarkedRange
         }
         return markedDocumentRange
     }

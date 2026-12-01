@@ -47,9 +47,8 @@ extension InputSession {
         case let .update(commit, _):
             guard let client = translationSurfaceClient else { return }
             if !commit.isEmpty, !isDeliveringToClient {
-                let markedRange = client.markedRange()
                 isDeliveringToClient = true
-                client.insertText(commit, replacementRange: markedRange)
+                client.insertText(commit, replacementRange: Self.replacesMarkedText)
                 isDeliveringToClient = false
                 noteTyped(commit, client: client)
                 hasMarkedText = false
@@ -90,12 +89,12 @@ extension InputSession {
         let caret = currentPreedit.isEmpty || !live.isEmpty || domain != nil
             ? length
             : heldLength + min(max(candidateCursor, 0), currentPreedit.utf16count)
-        // Once the client holds our marked text, the update must replace exactly
-        // that range; NSNotFound would ask the client to insert a second run.
+        // The client replaces its own marked text; a range read back from it can be
+        // out of date (`replacesMarkedText`).
         client.setMarkedText(
             text,
             selectionRange: NSRange(location: min(caret, length), length: 0),
-            replacementRange: client.markedRange()
+            replacementRange: Self.replacesMarkedText
         )
         hasMarkedText = !text.isEmpty
         if !held.isEmpty || !live.isEmpty {

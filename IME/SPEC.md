@@ -58,7 +58,7 @@ tags:
                                                   │
                               提供方（云 / 系统 / 本机 LM Studio）
                                                   │
-上屏：insertText(英文, replacementRange: 当前标记范围)，剩下的继续 setMarkedText ◀──┘
+上屏：insertText(英文) 替换宿主自己的标记文字，剩下的继续 setMarkedText ◀──┘
 ```
 
 中文在按回车之前一直是标记文字，还没交给应用（。？！ 只是普通文字，不打断输入）；回车后一次性把

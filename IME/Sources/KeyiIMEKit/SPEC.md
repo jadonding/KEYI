@@ -27,8 +27,11 @@ tags:
 
 有暂存段落时，会话画的标记文字是「暂存的中文 + Rime 正在编辑的拼音」，应用自己画下划线。
 光标和候选窗锚点都偏移暂存文字的 UTF-16 长度。控制器通过 sink（`applyAutomaticRender`）告诉
-会话上屏什么、还留什么：上屏用 `insertText(文字, replacementRange: 当前标记范围)`，剩下的
-用 `setMarkedText` 重画。按键里只先写上屏部分，标记文字在这一下结束时统一画一次 —— Rime 的拼音
+会话上屏什么、还留什么：上屏用 `insertText(文字, replacementRange: NSNotFound)`，剩下的
+用 `setMarkedText(…, replacementRange: NSNotFound)` 重画：替换哪一段由宿主按它自己记的标记文字定。
+不把 `client.markedRange()` 读回来的范围交回去 —— Chromium/Electron 的这个范围晚一步才更新，退格时
+读到的比真正的标记文字长，宿主照着替换会把前面已上屏的整段一起删掉（2026-12-01 用户「删一小部分，
+整段没了」，回归检查 stale range 1–6）。`markedRange()` 只用来读（候选窗定位、归属核对）。按键里只先写上屏部分，标记文字在这一下结束时统一画一次 —— Rime 的拼音
 要到那时才确定；按键之外（迟到的英文、⌃⌥T）当场画。`.abandon` 什么都不写，只忘掉状态。
 
 不按应用分支：终端、浏览器、聊天软件走同一套调用，也不读回、不改已上屏的文字。

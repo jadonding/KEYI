@@ -484,6 +484,41 @@ func runTranslationSessionDiagnostics() -> Never {
     expect(c.markedText == "你", "translation cmd: backspace removes one held character")
     key(53, "\u{1b}", c)
 
+    // 宿主报的标记范围可能是过时的（Chromium/Electron 晚一步才报）：重画和上屏都不能拿它当替换范围，
+    // 否则退格时会把前面已经上屏的整段一起替换掉（用户 2026-12-01「删一小部分，整段没了」）。
+    c = client("前面已经上屏的一整段。")
+    holdNihao(c)
+    c.staleMarkedRange = NSRange(location: 0, length: c.length())
+    key(51, "\u{8}", c)
+    expect(c.documentText == "前面已经上屏的一整段。你" && c.markedText == "你",
+           "stale range 1: backspace in held text leaves the text before it alone (got \(c.documentText))")
+    key(51, "\u{8}", c)
+    expect(c.documentText == "前面已经上屏的一整段。" && c.markedText.isEmpty,
+           "stale range 2: deleting the last held character leaves the text before it alone (got \(c.documentText))")
+    c.staleMarkedRange = nil
+    c = client("前面已经上屏的一整段。")
+    holdNihao(c)
+    c.staleMarkedRange = NSRange(location: 0, length: c.length())
+    type("ni", c)
+    expect(c.documentText == "前面已经上屏的一整段。你好ni",
+           "stale range 3: typing pinyin after held text leaves the text before it alone (got \(c.documentText))")
+    key(51, "\u{8}", c)
+    expect(c.documentText == "前面已经上屏的一整段。你好n",
+           "stale range 4: backspace in pinyin leaves the text before it alone (got \(c.documentText))")
+    key(53, "\u{1b}", c)
+    key(36, "\r", c)
+    pump()
+    expect(c.documentText == "前面已经上屏的一整段。EN(你好)",
+           "stale range 5: the English replaces only the held text (got \(c.documentText))")
+    c.staleMarkedRange = nil
+    c = client("前面已经上屏的一整段。")
+    holdNihao(c)
+    c.staleMarkedRange = NSRange(location: 0, length: c.length())
+    key(49, " ", c)
+    expect(c.documentText == "前面已经上屏的一整段。你好" && c.markedText.isEmpty,
+           "stale range 6: space keeps the Chinese after the text before it (got \(c.documentText))")
+    c.staleMarkedRange = nil
+
     // (9) Password fields and auto-off behave like plain pinyin.
     KeyiSessionDiagnostics.fakeTranslation("secure:1", in: session)
     c = fresh()
