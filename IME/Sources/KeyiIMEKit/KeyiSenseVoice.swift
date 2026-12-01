@@ -105,7 +105,7 @@ final class KeyiSenseVoice: @unchecked Sendable {
         guard let api else { return false }
         let started = Date()
         // 配置里的字符串只在创建时读（库内部拷走），创建完就释放。
-        let strings = [model, tokens, "auto", "cpu", "greedy_search"].map { strdup($0) }
+        let strings = [model, tokens, "auto", "cpu", "greedy_search"].map { (text: String) in strdup(text) }
         defer { strings.forEach { free($0) } }
         var config = SherpaOnnxOfflineRecognizerConfig()
         config.feat_config.sample_rate = Self.sampleRate

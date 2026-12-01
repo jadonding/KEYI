@@ -64,9 +64,11 @@ connection="$(plutil -extract InputMethodConnectionName raw \
 [[ "$connection" == "com.keyi.inputmethod.keyi_Connection" ]] \
     || fail "unexpected InputMethodConnectionName: $connection"
 
+# These pipelines read to the end (no `grep -q`): under `pipefail`, grep leaving at the
+# first match kills the producer with SIGPIPE and a present value reads as missing.
 # The declared input mode must be namespaced under the bundle identifier, and it
 # must be the mode the Objective-C controller selects at runtime.
-if ! plutil -p "$APP_CONTENTS/Info.plist" | grep -q "$bundle_id.pinyin"; then
+if ! plutil -p "$APP_CONTENTS/Info.plist" | grep "$bundle_id.pinyin" >/dev/null; then
     fail "input mode is not namespaced under the bundle identifier"
 fi
 # The controller must select a mode namespaced under this bundle identifier.
@@ -100,7 +102,7 @@ if [[ ! -f "$APP_RESOURCES/zh-Hans.lproj/InfoPlist.strings" ]]; then
     fail "missing zh-Hans InfoPlist.strings for the localized mode name"
 fi
 if ! plutil -p "$APP_RESOURCES/zh-Hans.lproj/InfoPlist.strings" \
-    | grep -q "$bundle_id.pinyin"; then
+    | grep "$bundle_id.pinyin" >/dev/null; then
     fail "zh-Hans InfoPlist.strings does not name the input mode"
 fi
 
@@ -113,7 +115,7 @@ controller="$(plutil -extract InputMethodServerControllerClass raw \
 # not be collided with.
 for forbidden in "com.keyi.input-translator" \
                  "com.bluuemp.inputmethod.aiime"; do
-    if plutil -p "$APP_CONTENTS/Info.plist" | grep -q "$forbidden"; then
+    if plutil -p "$APP_CONTENTS/Info.plist" | grep "$forbidden" >/dev/null; then
         fail "bundle metadata collides with $forbidden"
     fi
 done
@@ -321,7 +323,7 @@ done < <(otool -L "$APP_MACOS/KEYIIME" | tail -n +2 | awk '{print $1}')
 [[ "$dependency_failure" == "0" ]] \
     || fail "unexpected dynamic dependency (see otool -L)"
 
-if ! otool -l "$APP_MACOS/KEYIIME" | grep -q "@loader_path/../Frameworks"; then
+if ! otool -l "$APP_MACOS/KEYIIME" | grep "@loader_path/../Frameworks" >/dev/null; then
     fail "missing @loader_path/../Frameworks rpath"
 fi
 

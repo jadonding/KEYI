@@ -17,7 +17,9 @@ guard CommandLine.arguments.count >= 2 else {
     exit(2)
 }
 
-let outputDirectory = URL(fileURLWithPath: CommandLine.arguments[1])
+// The directory is the last argument: some toolchains run a script through
+// `swift-frontend -frontend -interpret …`, and then arguments[1] is "-frontend".
+let outputDirectory = URL(fileURLWithPath: CommandLine.arguments[CommandLine.arguments.count - 1])
 try FileManager.default.createDirectory(
     at: outputDirectory,
     withIntermediateDirectories: true
