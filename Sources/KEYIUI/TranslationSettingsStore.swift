@@ -290,12 +290,21 @@ final class TranslationSettingsStore {
         )
     }
 
-    private static func validatedEndpoint(_ endpoint: String, for providerID: TranslationProviderID) -> URL? {
-        guard let url = URL(string: endpoint),
+    nonisolated static func validatedEndpoint(_ endpoint: String, for providerID: TranslationProviderID) -> URL? {
+        guard var url = URL(string: endpoint),
               let host = url.host(), !host.isEmpty,
               let scheme = url.scheme?.lowercased(),
               scheme == "https" || (providerID == .relay && scheme == "http") else {
             return nil
+        }
+        // OpenAI 兼容服务常把 `…/v1` 当基址填；KEYI 按原样 POST，`/v1` 本身会 404。
+        // 路径正好以 /v1 结尾时补上 /chat/completions（读旧设置时也补，已存的 /v1 不用重填）。
+        let path = url.path(percentEncoded: true)
+        let trimmedPath = path.hasSuffix("/") ? String(path.dropLast()) : path
+        if trimmedPath.lowercased().hasSuffix("/v1"),
+           var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.percentEncodedPath = trimmedPath + "/chat/completions"
+            if let completed = components.url { url = completed }
         }
         return url
     }

@@ -536,6 +536,12 @@ extension APITranslationError {
     }
 }
 
+/// 翻译服务把宿主错误交给输入法时只取 `localizedDescription`（TranslationServiceErrorMapper）；
+/// 不接上这层，输入法里显示的是「KEYICore.APITranslationError error 2」。
+extension APITranslationError: LocalizedError {
+    public var errorDescription: String? { localizedMessage }
+}
+
 /// 按设计稿重做的设置三页（翻译风格、统计、高级）与菜单栏的文案。
 extension InterfaceStrings {
     // MARK: 翻译风格页

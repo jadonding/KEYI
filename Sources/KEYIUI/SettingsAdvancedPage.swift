@@ -536,25 +536,26 @@ private struct CloudServiceInline: View {
             SettingsDivider()
             SettingsRow(
                 label: strings.apiKey,
-                detail: statusMessage,
+                // 自定义服务的保存结果显示在底部「保存」旁边。
+                detail: isRelay ? nil : statusMessage,
                 detailColor: statusIsError ? KEYIPalette.danger : KEYIPalette.ink2
             ) {
                 HStack(spacing: 8) {
                     if editing {
                         SecureField(strings.apiKey, text: $apiKey, prompt: Text(strings.pasteAPIKey))
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 200)
-                            .onSubmit(save)
+                            .frame(width: isRelay ? 300 : 200)
+                            .onSubmit(submit)
                         if replacingAPIKey {
                             Button(strings.cancel) {
                                 apiKey = ""
                                 replacingAPIKey = false
                             }
                         }
-                        Button(strings.save, action: save)
-                            .buttonStyle(.borderedProminent)
-                            .tint(KEYIPalette.cloud)
-                            .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                        // 普通服务只有 Key 一项，按钮就在 Key 旁边。
+                        if !isRelay {
+                            saveButton
+                        }
                     } else {
                         Label(strings.savedAPIKeyMasked, systemImage: "key.fill")
                             .font(.system(size: 12))
@@ -563,7 +564,9 @@ private struct CloudServiceInline: View {
                     }
                 }
             }
-            if provider == .relay {
+            if isRelay {
+                // 自定义服务：Key、Endpoint、模型共用底部一个「保存」，一次存三项；
+                // 有改动才能点，任一输入框回车同样保存。
                 SettingsDivider()
                 SettingsRow(label: strings.endpoint) {
                     TextField(
@@ -574,19 +577,29 @@ private struct CloudServiceInline: View {
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
                     .frame(width: 300)
+                    .onSubmit(submit)
                 }
                 SettingsDivider()
                 SettingsRow(label: strings.model) {
-                    HStack(spacing: 8) {
-                        TextField(strings.model, text: $modelText, prompt: Text(strings.model))
-                            .textFieldStyle(.roundedBorder)
-                            .labelsHidden()
-                            .frame(width: editing ? 300 : 230)
-                        if !editing {
-                            Button(strings.save, action: save)
-                        }
-                    }
+                    TextField(strings.model, text: $modelText, prompt: Text(strings.model))
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .frame(width: 300)
+                        .onSubmit(submit)
                 }
+                SettingsDivider()
+                HStack(spacing: 12) {
+                    if let statusMessage {
+                        KEYIMixedText.text(statusMessage, size: 11.5)
+                            .foregroundStyle(statusIsError ? KEYIPalette.danger : KEYIPalette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    saveButton
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .frame(minHeight: 38)
             }
         }
         .onAppear(perform: loadFields)
@@ -612,6 +625,29 @@ private struct CloudServiceInline: View {
         return strings.isEnglish ? "\(name) (\(missing))" : "\(name)（\(missing)）"
     }
 
+    private var isRelay: Bool { provider == .relay }
+
+    private var saveButton: some View {
+        Button(model.strings.save, action: save)
+            .buttonStyle(.borderedProminent)
+            .tint(KEYIPalette.cloud)
+            .disabled(!hasChanges)
+    }
+
+    /// 有没有要存的：新填了 Key，或（自定义服务）Endpoint、模型和已存的不一样。
+    private var hasChanges: Bool {
+        let trim = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if !trim(apiKey).isEmpty { return true }
+        guard isRelay else { return false }
+        return trim(endpointText) != (model.storedEndpoint(for: provider) ?? "")
+            || trim(modelText) != (model.storedModel(for: provider) ?? "")
+    }
+
+    /// 回车：有改动才保存，免得没改也弹「已保存」。
+    private func submit() {
+        if hasChanges { save() }
+    }
+
     private func loadFields() {
         apiKey = ""
         replacingAPIKey = false
@@ -632,6 +668,9 @@ private struct CloudServiceInline: View {
             statusMessage = model.strings.savedHint
             apiKey = ""
             replacingAPIKey = false
+            // 存下的地址可能被补全过（…/v1 → …/v1/chat/completions），输入框跟着显示存下的值。
+            endpointText = model.storedEndpoint(for: provider) ?? endpointText
+            modelText = model.storedModel(for: provider) ?? modelText
         } catch {
             statusIsError = true
             statusMessage = error.localizedDescription

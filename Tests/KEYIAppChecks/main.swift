@@ -380,6 +380,33 @@ expect(
     "空译文错误应带提供方名"
 )
 
+expect(
+    (apiError as Error).localizedDescription == apiError.localizedMessage,
+    "交给输入法的 localizedDescription 应是可读文案，不是「error 2」"
+)
+
+// MARK: - 自定义服务 Endpoint：…/v1 补成 …/v1/chat/completions
+
+func normalizedRelayEndpoint(_ text: String) -> String? {
+    TranslationSettingsStore.validatedEndpoint(text, for: .relay)?.absoluteString
+}
+expect(
+    normalizedRelayEndpoint("http://10.0.43.200:8100/v1") == "http://10.0.43.200:8100/v1/chat/completions",
+    "以 /v1 结尾的 Endpoint 应补上 /chat/completions"
+)
+expect(
+    normalizedRelayEndpoint("https://example.com/api/v1/") == "https://example.com/api/v1/chat/completions",
+    "/v1/ 结尾也应补全，且不留双斜杠"
+)
+expect(
+    normalizedRelayEndpoint("http://127.0.0.1:11434/v1/chat/completions") == "http://127.0.0.1:11434/v1/chat/completions",
+    "完整地址不应改动"
+)
+expect(
+    normalizedRelayEndpoint("https://example.com/openai/v2") == "https://example.com/openai/v2",
+    "不是 /v1 结尾的地址不应改动"
+)
+
 let englishStrings = InterfaceStrings(language: .english)
 expect(englishStrings.settings == "Settings...", "设置命令应保留省略号")
 expect(englishStrings.settingsTitle == "Settings", "设置窗口标题不应带省略号")
