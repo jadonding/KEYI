@@ -98,10 +98,15 @@ enum KeyiRimeKeyMapper {
     }
 
     /// Bit layout of librime's modifier mask.
+    ///
+    /// Caps Lock is left out: KEYI types pinyin the same with it on, and librime's
+    /// key bindings (BackSpace, arrows, Delete) do not match a key carrying the Lock
+    /// bit. Passing it made Rime refuse Backspace while pinyin was shown, so the key
+    /// fell through to the application, which deleted its copy of the pinyin while
+    /// the candidates stayed up (2026-12-01).
     static func rimeModifiers(for flags: NSEvent.ModifierFlags) -> UInt {
         var result: UInt = 0
         if flags.contains(.shift) { result |= 1 << 0 }
-        if flags.contains(.capsLock) { result |= 1 << 1 }
         if flags.contains(.control) { result |= 1 << 2 }
         if flags.contains(.option) { result |= 1 << 3 }
         if flags.contains(.command) { result |= 1 << 26 }

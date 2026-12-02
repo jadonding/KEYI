@@ -519,6 +519,29 @@ func runTranslationSessionDiagnostics() -> Never {
            "stale range 6: space keeps the Chinese after the text before it (got \(c.documentText))")
     c.staleMarkedRange = nil
 
+    // 大写锁定开着时按键带着 capsLock：退格、数字选词、方向键都要和平常一样归输入法。曾经把 capsLock
+    // 当 Lock 修饰交给 Rime，Rime 的退格绑定对不上就不处理，退格落到应用里，应用把自己那份拼音删光，
+    // 输入法这边拼音和候选还在（用户 2026-12-01「删了一小部分，整个都不展示了」，截图里光标下是 ⇪）。
+    func capsKey(_ code: UInt16, _ chars: String, _ client: KeyiDiagnosticTextClient) -> Bool {
+        KeyiSessionDiagnostics.sendKey(code, characters: chars, into: session, client: client,
+                                       modifiers: [.capsLock], charactersIgnoringModifiers: chars.lowercased())
+    }
+    c = fresh()
+    type("zidonghua", c)
+    expect(capsKey(51, "\u{7f}", c), "caps lock 1: backspace in pinyin is handled by the input method")
+    expect(c.markedText == "zidonghu", "caps lock 1: backspace deletes one pinyin letter (got \(c.markedText))")
+    expect(capsKey(51, "\u{7f}", c) && c.markedText == "zidongh", "caps lock 2: a second backspace deletes the next letter (got \(c.markedText))")
+    expect(capsKey(18, "1", c), "caps lock 3: a digit is handled by the input method")
+    expect(c.markedText == "自动化" || c.committedText.contains("自动"),
+           "caps lock 3: the digit selects a candidate (marked \(c.markedText), doc \(c.committedText))")
+    key(53, "\u{1b}", c)
+    c = fresh()
+    for ch in "nihao" {
+        _ = capsKey(0, String(ch).uppercased(), c)
+    }
+    expect(c.markedText == "nihao", "caps lock 4: letters still type pinyin (got \(c.markedText))")
+    key(53, "\u{1b}", c)
+
     // (9) Password fields and auto-off behave like plain pinyin.
     KeyiSessionDiagnostics.fakeTranslation("secure:1", in: session)
     c = fresh()
