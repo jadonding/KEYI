@@ -100,12 +100,15 @@ extension KeyiAutomaticTranslationController {
         return false
       }
       if sentences.isEmpty {
-        guard let first = text.firstIndex(where: { $0.unicodeScalars.contains(where: KeyiAutomaticTranslationText.isHan) }) else {
+        // 段落从第一个字（汉字或英文字母）开始暂存，英文开头也算（用户 2026-12-02：英文开头的段落，
+        // 开头的英文进不了要翻译的内容，回车就直接发出去了）。字之前的符号、数字照旧直接上屏，
+        // 单打的 @ / # 还能叫出应用的提及、命令菜单（用户选的「Hold words, not symbols」）。
+        // 还没有汉字时空格、回车等照旧（handleKeyLocked）。
+        guard let first = text.firstIndex(where: { $0.unicodeScalars.contains(where: KeyiAutomaticTranslationText.isWordScalar) }) else {
           lastCommitted = text
           return false
         }
-        let prefix = String(text[..<first])
-        outbox += prefix
+        outbox += String(text[..<first])
         lastPreview = nil
         appendLocked(String(text[first...]))
       } else {

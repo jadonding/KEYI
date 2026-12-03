@@ -20,6 +20,11 @@ enum KeyiAutomaticTranslationText {
     }
   }
 
+  /// 段落从这样的字开始暂存：汉字或英文字母（不是数字、符号、标点）。
+  static func isWordScalar(_ scalar: Unicode.Scalar) -> Bool {
+    isHan(scalar) || ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar)
+  }
+
   /// 英文接在 `previous` 后面时需要的前缀空格。
   static func spacingPrefix(before translation: String, previous: Unicode.Scalar?) -> String {
     guard let previous,

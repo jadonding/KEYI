@@ -149,14 +149,68 @@ func checkDigitsAndEnglishJoin() {
     h.arrive("I want to buy 3 apples ok.")
     expectEqual(h.committed, "I want to buy 3 apples ok.", "2/L2: nothing is dropped; the whole sentence becomes English")
 
+    // 用户 2026-12-02：英文开头的段落，开头的英文也要进翻译内容，不能直接上屏、回车就发出去。
     let plain = Harness()
     plain.confirm("3")
+    expectEqual(plain.committed, "3", "2: with nothing held, a digit or symbol goes straight to the app")
+    plain.confirm("@")
+    expectEqual(plain.committed, "3@", "2: a lone @ goes straight in, so the app's mention menu still opens")
     plain.confirm("abc")
-    expectEqual(plain.committed, "3abc", "2: with nothing held, digits and English go straight to the app")
-    expectEqual(plain.stub.count, 0, "2: with nothing held, digits and English are not translated")
+    expectEqual(plain.committed, "3@", "2: English that opens a paragraph is held, not sent to the app")
+    expectEqual(plain.controller.heldText, "abc", "2: the opening English starts the held paragraph")
+    expectEqual(plain.stub.count, 0, "2: text without Han is not translated while typing")
     plain.confirm("3你好")
-    expectEqual(plain.committed, "3abc3", "2: text before the first Han character goes straight to the app")
-    expectEqual(plain.controller.heldText, "你好", "2: the Han part starts the held sentence")
+    expectEqual(plain.controller.heldText, "abc3你好", "2: Chinese after the opening English joins the same paragraph")
+    plain.press(.enter)
+    expectEqual(plain.stub.texts, ["abc3你好"], "2: Enter translates the opening English together with the Chinese")
+    plain.arrive("abc3 hello")
+    expectEqual(plain.committed, "3@abc3 hello", "2: the whole paragraph becomes one translation")
+}
+
+/// 行为 2b（英文开头）：段落还只有英文时，空格是词间空格；回车、Esc、方向键原样上屏英文后交给应用。
+func checkEnglishOpening() {
+    section("2b English opening")
+    let h = Harness()
+    h.confirm("Hello")
+    expectEqual(h.press(.space), .consumed, "2b: Space between opening English words stays with the paragraph")
+    h.confirm("world")
+    expectEqual(h.controller.heldText, "Hello world", "2b: the space joins the held English")
+    expectEqual(h.committed, "", "2b: nothing reaches the app yet")
+    h.confirm("，我们明天见")
+    h.press(.enter)
+    expectEqual(h.stub.texts, ["Hello world，我们明天见"], "2b: Enter sends the English opening and the Chinese as one paragraph")
+    h.arrive("Hello world, see you tomorrow")
+    expectEqual(h.committed, "Hello world, see you tomorrow", "2b: the translation replaces the whole paragraph")
+
+    for key in [KeyiAutomaticTranslationKey.enter, .escape, .navigation] {
+        let e = Harness()
+        e.confirm("Hello")
+        e.press(.space)
+        e.confirm("world")
+        expectEqual(e.press(key), .passOn, "2b: \(key) with only English held goes on to the app")
+        expectEqual(e.committed, "Hello world", "2b: \(key) commits the English unchanged first")
+        expect(!e.controller.isHolding, "2b: nothing is held after \(key)")
+        expectEqual(e.stub.count, 0, "2b: \(key) sends no request for English")
+    }
+
+    let b = Harness()
+    b.confirm("Hi")
+    expectEqual(b.press(.backspace), .consumed, "2b: Backspace deletes inside the held English")
+    expectEqual(b.controller.heldText, "H", "2b: one letter is gone")
+    b.press(.backspace)
+    expect(!b.controller.isHolding, "2b: deleting the last letter ends holding")
+    expectEqual(b.press(.backspace), .passOn, "2b: Backspace then goes to the app")
+
+    let c = Harness()
+    c.confirm("Hello")
+    expectEqual(c.press(.chord), .passOn, "2b: a chord commits the English and passes on")
+    expectEqual(c.committed, "Hello", "2b: the chord left the English unchanged")
+
+    let s = Harness()
+    s.confirm("Hello")
+    s.confirm("你好")
+    expectEqual(s.press(.space), .consumed, "2b: once Chinese is held, Space keeps the original as before")
+    expectEqual(s.committed, "Hello你好", "2b: Space commits the paragraph unchanged")
 }
 
 /// 行为 3（段落暂存）：。？！?! 和 . ; … ， 一样只是普通文字，整段留在下划线里；只有回车开始转换。

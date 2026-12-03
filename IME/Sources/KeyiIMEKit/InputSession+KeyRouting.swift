@@ -47,6 +47,7 @@ extension InputSession {
         let leavesForApplication = chord || releasesToApplication || kind == .chord
         if currentPreedit.isEmpty {
             if let kind {
+                let wasHolding = automaticTranslation.isHolding
                 switch automaticTranslation.handleKey(kind) {
                 case .consumed:
                     handled = true
@@ -55,6 +56,10 @@ extension InputSession {
                         // The controller has already committed any held Chinese.
                         settleCompositionForPassThrough(client: client)
                     } else {
+                        // The controller committed what it held (English-only text, or
+                        // secure input) and passes the key on: nothing is composed any
+                        // more, so the key reaches the app as when nothing was held.
+                        if wasHolding, !automaticTranslation.isHolding { compositionClient = nil }
                         handled = process()
                     }
                 }
