@@ -79,14 +79,25 @@ public struct OpenAICompatibleTranslationProvider: TranslationProvider {
         let (data, statusCode) = try await send(body)
 
         guard (200..<300).contains(statusCode) else {
-            let message = (try? JSONDecoder().decode(
+            let decodedMessage = (try? JSONDecoder().decode(
                 APIErrorResponse.self,
                 from: data
-            ))?.error?.message
+            ))?.error?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackMessage: String? = if let decodedMessage, !decodedMessage.isEmpty {
+                decodedMessage
+            } else if let rawText = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                !rawText.isEmpty {
+                String(rawText.replacingOccurrences(of: "\r", with: " ")
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .prefix(200))
+            } else {
+                nil
+            }
             throw APITranslationError.httpFailure(
                 providerID: id,
                 statusCode: statusCode,
-                message: message
+                message: fallbackMessage
             )
         }
 

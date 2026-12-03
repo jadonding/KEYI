@@ -379,6 +379,20 @@ expect(
         == "Custom Service returned no translation",
     "空译文错误应带提供方名"
 )
+let mappedDeepSeekFailure = TranslationServiceErrorMapper.map(
+    APITranslationError.httpFailure(
+        providerID: .deepSeek,
+        statusCode: 402,
+        message: "Insufficient Balance"
+    )
+)
+expect(mappedDeepSeekFailure.0 == .providerError, "HTTP 402 应映射为 providerError")
+expect(
+    mappedDeepSeekFailure.1.contains("DeepSeek")
+        && mappedDeepSeekFailure.1.contains("HTTP 402")
+        && mappedDeepSeekFailure.1.contains("Insufficient Balance"),
+    "线协议错误消息应保留提供方、HTTP 状态码与模型报错原文"
+)
 
 expect(
     (apiError as Error).localizedDescription == apiError.localizedMessage,

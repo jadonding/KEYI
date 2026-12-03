@@ -164,11 +164,14 @@ public struct KeyiAutomaticTranslationFailure: Equatable, Sendable {
   public let willRetry: Bool
   /// 失败来自打字中的浮层预览请求。预览失败不弹提示，只用于在后台拉起伴随服务。
   public let isPreview: Bool
+  /// 模型或服务返回的原始报错说明（已清理换行）。
+  public let detail: String?
 
-  public init(kind: Kind, willRetry: Bool, isPreview: Bool = false) {
+  public init(kind: Kind, willRetry: Bool, isPreview: Bool = false, detail: String? = nil) {
     self.kind = kind
     self.willRetry = willRetry
     self.isPreview = isPreview
+    self.detail = detail
   }
 
   /// Whether the user should be told about this failure (a toast). Preview failures
@@ -193,6 +196,24 @@ public struct KeyiAutomaticTranslationFailure: Equatable, Sendable {
       }
     case .invalidResponse, .cancelled:
       return .other
+    }
+  }
+
+  static func detail(for error: Error) -> String? {
+    guard let error = error as? TranslationServiceClientError,
+          case let .rejected(code, message) = error else {
+      return nil
+    }
+    switch code {
+    case .providerError, .internalError, .badRequest, .unavailableProvider, .notConfigured, .busy:
+      let cleaned = message
+        .replacingOccurrences(of: "\r", with: " ")
+        .replacingOccurrences(of: "\n", with: " ")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !cleaned.isEmpty else { return nil }
+      return String(cleaned.prefix(200))
+    case .serviceUnavailable, .timeout, .cancelled:
+      return nil
     }
   }
 }

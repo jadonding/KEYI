@@ -12,6 +12,10 @@ VENDOR="$PROJECT_ROOT/.build/vendor"
 SHERPA_VERSION="v2.0.1"
 SHERPA_NAME="sherpa-onnx-$SHERPA_VERSION-osx-arm64-shared"
 SHERPA_SHA256="5e874d3c9b3d6b8c71f7c09e3a9fb9ae846c3009129d302b398d1f7aedb69f84"
+if [[ "$(uname -m)" == "x86_64" ]]; then
+    SHERPA_NAME="sherpa-onnx-$SHERPA_VERSION-osx-x64-shared"
+    SHERPA_SHA256="100315fbb174de2d7fec92b67d28c4128499daf3a6f47b4da6350252680d178f"
+fi
 SHERPA_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/$SHERPA_VERSION/$SHERPA_NAME.tar.bz2"
 
 MODEL_NAME="sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"

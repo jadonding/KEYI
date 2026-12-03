@@ -132,16 +132,21 @@ public final class KEYITranslationResolver: TranslationServiceResolving, @unchec
                     "\(providerID.displayName) 尚未配置（KEYI 可译设置 → 提供方）"
                 )
             }
-            translated = try await provider.translate(
-                self.textRequest(
-                    text: text,
-                    context: request.contextText,
-                    sourceLanguage: sourceLanguage,
-                    target: target,
-                    scene: scene,
-                    englishStyle: englishStyle
+            do {
+                translated = try await provider.translate(
+                    self.textRequest(
+                        text: text,
+                        context: request.contextText,
+                        sourceLanguage: sourceLanguage,
+                        target: target,
+                        scene: scene,
+                        englishStyle: englishStyle
+                    )
                 )
-            )
+            } catch let apiError as APITranslationError {
+                logAPIError(apiError, requestID: requestID, fallbackProviderID: providerID)
+                throw apiError
+            }
         }
 
         let trimmed = translated.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -244,5 +249,43 @@ public final class KEYITranslationResolver: TranslationServiceResolving, @unchec
             scene: scene,
             englishStyle: englishStyle
         )
+    }
+
+    private func logAPIError(
+        _ error: APITranslationError,
+        requestID: String,
+        fallbackProviderID: TranslationProviderID
+    ) {
+        switch error {
+        case let .httpFailure(failedProvider, statusCode, message):
+            let cleaned = message?
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let sanitizedDetail: String = if let cleaned, !cleaned.isEmpty {
+                String(cleaned.prefix(256))
+            } else {
+                "none"
+            }
+            logger.error(
+                "translation_event=api_http_failure request_id=\(requestID, privacy: .public) provider_id=\(failedProvider.rawValue, privacy: .public) http_status=\(statusCode, privacy: .public) detail=\(sanitizedDetail, privacy: .public)"
+            )
+        case .emptySource:
+            logger.error(
+                "translation_event=api_error request_id=\(requestID, privacy: .public) provider_id=\(fallbackProviderID.rawValue, privacy: .public) reason=empty_source"
+            )
+        case .invalidResponse:
+            logger.error(
+                "translation_event=api_error request_id=\(requestID, privacy: .public) provider_id=\(fallbackProviderID.rawValue, privacy: .public) reason=invalid_response"
+            )
+        case let .emptyResponse(failedProvider):
+            logger.error(
+                "translation_event=api_error request_id=\(requestID, privacy: .public) provider_id=\(failedProvider.rawValue, privacy: .public) reason=empty_response"
+            )
+        case let .truncatedResponse(failedProvider):
+            logger.error(
+                "translation_event=api_error request_id=\(requestID, privacy: .public) provider_id=\(failedProvider.rawValue, privacy: .public) reason=truncated_response"
+            )
+        }
     }
 }

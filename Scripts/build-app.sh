@@ -78,7 +78,12 @@ cp "$ROOT_DIR/Scripts/Terminal/README.md" "$APP_DIR/Contents/Resources/Terminal/
 # 本地模型运行组件：固定版本的官方 llama.cpp macOS 包，校验 sha256 后只取 llama-server 和它依赖的库。
 LLAMA_BUILD="b12032"
 LLAMA_SHA256="00468fe833eb000b78a748122f5921b6c7b07dc82331a8d0c68196c69cb26382"
-LLAMA_ARCHIVE="$BUILD_DIR/vendor/llama-$LLAMA_BUILD-bin-macos-arm64.tar.gz"
+LLAMA_ARCH="arm64"
+if [[ "$(uname -m)" == "x86_64" ]]; then
+    LLAMA_ARCH="x64"
+    LLAMA_SHA256="291d99f3b6f45f67f73afe5381540f29928840a1a14d9c19d6595bd649a035fc"
+fi
+LLAMA_ARCHIVE="$BUILD_DIR/vendor/llama-$LLAMA_BUILD-bin-macos-$LLAMA_ARCH.tar.gz"
 LLAMA_SOURCE_DIR="$BUILD_DIR/vendor/llama-$LLAMA_BUILD"
 LLAMA_HELPER_DIR="$APP_DIR/Contents/Helpers/llama"
 LLAMA_LIBRARIES=(
@@ -89,16 +94,18 @@ LLAMA_LIBRARIES=(
     libggml.0.dylib
     libggml-cpu.0.dylib
     libggml-blas.0.dylib
-    libggml-metal.0.dylib
     libggml-rpc.0.dylib
     libggml-base.0.dylib
 )
+if [[ "$LLAMA_ARCH" == "arm64" ]]; then
+    LLAMA_LIBRARIES+=(libggml-metal.0.dylib)
+fi
 mkdir -p "$BUILD_DIR/vendor"
 if [[ ! -f "$LLAMA_ARCHIVE" ]] \
     || [[ "$(shasum -a 256 "$LLAMA_ARCHIVE" | cut -d ' ' -f 1)" != "$LLAMA_SHA256" ]]; then
     curl --fail --location --silent --show-error \
         --output "$LLAMA_ARCHIVE.partial" \
-        "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-macos-arm64.tar.gz"
+        "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-macos-$LLAMA_ARCH.tar.gz"
     if [[ "$(shasum -a 256 "$LLAMA_ARCHIVE.partial" | cut -d ' ' -f 1)" != "$LLAMA_SHA256" ]]; then
         rm -f "$LLAMA_ARCHIVE.partial"
         echo "错误：llama.cpp $LLAMA_BUILD 安装包的 sha256 不符。" >&2

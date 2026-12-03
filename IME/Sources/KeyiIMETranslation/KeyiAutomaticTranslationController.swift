@@ -45,7 +45,7 @@ public enum KeyiAutomaticTranslationHint: Equatable, Sendable {
   /// 按了回车、英文还没出来：再按回车或空格保留中文。
   case waiting
   /// 这段翻译失败：再按回车或空格保留中文；接着打字后回车会整段重新翻译。带上失败原因，面板据此写一行说明。
-  case failed(KeyiAutomaticTranslationFailure.Kind)
+  case failed(KeyiAutomaticTranslationFailure.Kind, detail: String? = nil)
 
   public var isFailed: Bool {
     if case .failed = self { return true }
@@ -99,6 +99,7 @@ public final class KeyiAutomaticTranslationController: @unchecked Sendable {
     var chineseOnTurn = false
     /// state 为 failed 时的原因。
     var failureKind = KeyiAutomaticTranslationFailure.Kind.other
+    var failureDetail: String? = nil
 
     mutating func cancelWork() {
       task?.cancel()

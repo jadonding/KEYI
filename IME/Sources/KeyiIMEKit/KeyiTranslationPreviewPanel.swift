@@ -154,21 +154,30 @@ final class KeyiTranslationPreviewContentView: NSView {
 
     /// 翻译失败时「翻译失败」下面那行：为什么失败、接着打字会怎样。
     private var failureReason: String? {
-        guard isFailed, case let .failed(kind) = hintKind else { return nil }
+        guard isFailed, case let .failed(kind, detail) = hintKind else { return nil }
         let engine = engineLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "翻译服务"
         let retry = "接着打字会并进这段，下次回车整段重译。"
+        let cleanDetail = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
         switch kind {
         case .timedOut:
             return "\(engine) \(Int(KeyiAutomaticTranslationController.requestTimeoutSeconds)) 秒没有回应。" + retry
         case .serviceUnavailable:
             return "连不上 KEYI 可译。" + retry
         case .notConfigured:
+            if let cleanDetail, !cleanDetail.isEmpty {
+                return cleanDetail
+            }
             return "「\(style.chineseName)」要用的翻译服务还没配置好，请在 KEYI 可译里设置。"
         case .emptyResult:
             return "\(engine) 没有返回译文。" + retry
         case .tooLong:
             return "这段超过 8 KiB，不翻译。"
         case .other:
+            if let cleanDetail, !cleanDetail.isEmpty {
+                let endsWithPunctuation = ["。", ".", "!", "！"].contains { cleanDetail.hasSuffix($0) }
+                let separator = endsWithPunctuation ? "" : "。"
+                return cleanDetail + separator + retry
+            }
             return "\(engine) 出错了。" + retry
         }
     }

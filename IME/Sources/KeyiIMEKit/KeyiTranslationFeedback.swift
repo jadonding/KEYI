@@ -47,6 +47,9 @@ enum KeyiTranslationFeedback {
         case .tooLong:
             return "这段太长，不翻译，原文已保留"
         case .other:
+            if let detail = failure.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                return "\(detail)（原文已保留）"
+            }
             return "翻译失败，原文已保留"
         }
     }

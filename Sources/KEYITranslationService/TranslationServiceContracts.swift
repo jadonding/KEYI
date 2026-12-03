@@ -186,10 +186,32 @@ public enum TranslationServiceErrorMapper {
         if let resolution = error as? TranslationServiceResolutionError {
             return (resolution.wireCode, resolution.message)
         }
+        if let apiError = error as? APITranslationError {
+            return mapAPIError(apiError)
+        }
         if error is CancellationError {
             return (.cancelled, "翻译已取消")
         }
         return (.providerError, error.localizedDescription)
+    }
+
+    private static func mapAPIError(_ error: APITranslationError) -> (TranslationServiceErrorCode, String) {
+        switch error {
+        case .emptySource:
+            return (.badRequest, "请求文本为空")
+        case .invalidResponse:
+            return (.providerError, "翻译服务返回了无法解析的响应")
+        case let .emptyResponse(providerID):
+            return (.providerError, "\(providerID.displayName) 返回了空译文")
+        case let .truncatedResponse(providerID):
+            return (.providerError, "\(providerID.displayName) 返回的译文不完整")
+        case let .httpFailure(providerID, statusCode, message):
+            let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let trimmed, !trimmed.isEmpty {
+                return (.providerError, "\(providerID.displayName) 请求失败（HTTP \(statusCode)：\(trimmed)）")
+            }
+            return (.providerError, "\(providerID.displayName) 请求失败（HTTP \(statusCode)）")
+        }
     }
 }
 

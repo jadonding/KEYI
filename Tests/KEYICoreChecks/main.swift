@@ -611,6 +611,25 @@ expect(httpFailure?.statusCode == 401, "错误应携带状态码")
 expect(httpFailure?.message == "bad key", "错误应携带服务端原因")
 expect(httpFailure?.providerID == .deepSeek, "错误应点名提供方")
 
+StubURLProtocol.respond = { _ in (502, "Bad Gateway\nUpstream down") }
+var nonJSONHTTPFailure: (
+    providerID: TranslationProviderID,
+    statusCode: Int,
+    message: String?
+)?
+do {
+    _ = try await stubChatProvider.translate(
+        TextTranslationRequest(sourceText: "你好", targetLanguage: .english)
+    )
+} catch let error as APITranslationError {
+    if case let .httpFailure(providerID, statusCode, message) = error {
+        nonJSONHTTPFailure = (providerID, statusCode, message)
+    }
+} catch {
+}
+expect(nonJSONHTTPFailure?.statusCode == 502, "非 JSON 错误也应携带状态码")
+expect(nonJSONHTTPFailure?.message == "Bad Gateway Upstream down", "非 JSON 响应体应兜底提取并折叠换行")
+
 StubURLProtocol.respond = { _ in (200, "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"   \"}}]}") }
 var emptyResponseCaptured = false
 do {

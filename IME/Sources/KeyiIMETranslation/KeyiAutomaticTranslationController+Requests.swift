@@ -10,6 +10,7 @@ extension KeyiAutomaticTranslationController {
     sentences[index].state = .waiting
     sentences[index].convertedByEnter = byEnter
     sentences[index].retryUsed = false
+    sentences[index].failureDetail = nil
     let text = sentences[index].text
     if !KeyiAutomaticTranslationText.containsHan(text) {
       sentences[index].state = .arrived(text)
@@ -70,7 +71,7 @@ extension KeyiAutomaticTranslationController {
       if previewSource == sentences[index].text { cancelPreviewRequestLocked() }
       sentences[index].state = .arrived(english)
       keyiAutomaticNotice("sentence \(sentenceID) arrived utf16=\(KeyiAutomaticTranslationText.utf16Length(english))")
-    case let .failed(kind):
+    case let .failed(kind, detail):
       if kind == .serviceUnavailable, !sentences[index].retryUsed {
         sentences[index].retryUsed = true
         scheduleRetryLocked(at: index)
@@ -78,8 +79,9 @@ extension KeyiAutomaticTranslationController {
       } else {
         sentences[index].state = .failed
         sentences[index].failureKind = kind
+        sentences[index].failureDetail = detail
         keyiAutomaticNotice("sentence \(sentenceID) failed kind=\(kind)")
-        onFailure(KeyiAutomaticTranslationFailure(kind: kind, willRetry: false))
+        onFailure(KeyiAutomaticTranslationFailure(kind: kind, willRetry: false, detail: detail))
       }
     }
     drainLocked()
@@ -108,16 +110,19 @@ extension KeyiAutomaticTranslationController {
 
   enum Outcome {
     case english(String)
-    case failed(KeyiAutomaticTranslationFailure.Kind)
+    case failed(KeyiAutomaticTranslationFailure.Kind, detail: String?)
   }
 
   func translatedText(_ result: Result<String, Error>) -> Outcome {
     switch result {
     case let .success(text):
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      return trimmed.isEmpty ? .failed(.emptyResult) : .english(trimmed)
+      return trimmed.isEmpty ? .failed(.emptyResult, detail: nil) : .english(trimmed)
     case let .failure(error):
-      return .failed(KeyiAutomaticTranslationFailure.kind(for: error))
+      return .failed(
+        KeyiAutomaticTranslationFailure.kind(for: error),
+        detail: KeyiAutomaticTranslationFailure.detail(for: error)
+      )
     }
   }
 

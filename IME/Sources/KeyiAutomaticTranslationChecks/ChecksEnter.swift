@@ -118,6 +118,22 @@ func checkFailureKeepsHeld() {
     expectEqual(d.committed, "你好。再见", "para-d: the Chinese is committed unchanged")
     expectEqual(d.stub.count, 1, "para-d: no new request")
     expect(!d.controller.isHolding, "para-d: nothing is held afterwards")
+
+    let m = Harness()
+    m.confirm("你好")
+    m.press(.enter)
+    let apiErrorMessage = "DeepSeek 请求失败（HTTP 402：Insufficient Balance）"
+    m.fail(TranslationServiceClientError.rejected(code: .providerError, message: apiErrorMessage))
+    expectEqual(
+        m.failureEvents.last,
+        KeyiAutomaticTranslationFailure(kind: .other, willRetry: false, detail: apiErrorMessage),
+        "5: providerError preserves model detail on failure event"
+    )
+    expectEqual(
+        m.previews.last?.hint,
+        .failed(.other, detail: apiErrorMessage),
+        "5: preview hint carries model detail for display"
+    )
 }
 
 /// 行为 5：服务没开时自动重试一次，且只重试一次。

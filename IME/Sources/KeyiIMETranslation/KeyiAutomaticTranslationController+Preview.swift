@@ -86,7 +86,7 @@ extension KeyiAutomaticTranslationController {
       }
       guard !enterPending, let last = sentences.last, last.state == .typing, last.text == source else { return }
       showPreviewLocked(source: source, english: english)
-    case let .failed(kind):
+    case let .failed(kind, _):
       keyiAutomaticNotice("preview failed kind=\(kind)")
       // 预览失败不弹提示；连不上服务时仍让会话在后台拉起伴随应用。
       if kind == .serviceUnavailable {
@@ -137,7 +137,7 @@ extension KeyiAutomaticTranslationController {
       return
     }
     if last.state == .failed {
-      preview(last.text, nil, .failed(last.failureKind))
+      preview(last.text, nil, .failed(last.failureKind, detail: last.failureDetail))
       overlayShown = true
     } else if let lastPreview {
       preview(lastPreview.source, lastPreview.english, .enterConverts)
