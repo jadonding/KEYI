@@ -30,7 +30,8 @@ extension KeyiAutomaticTranslationController {
   }
 
   /// 没有暂存时所有键都交给应用。暂存的还只有英文（段落的开头，还没打汉字）时，空格是词间空格，
-  /// 并进暂存；回车、Esc、方向键把英文原样上屏再交给应用，和没暂存时一样（纯英文的消息回车照样发出）。
+  /// 并进暂存；回车把英文原样放进输入框、不交给应用（用户 2026-12-02：回车是把英文放进框里，不是发出去，
+  /// 下一下回车才发）；Esc、方向键原样上屏后交给应用。
   func handleKeyLocked(_ key: KeyiAutomaticTranslationKey) -> KeyiAutomaticTranslationKeyResult {
     guard !sentences.isEmpty else { return .passOn }
     if !KeyiAutomaticTranslationText.containsHan(heldTextLocked) {
@@ -39,7 +40,10 @@ extension KeyiAutomaticTranslationController {
         cancelEnterLocked()
         appendLocked(" ")
         return .consumed
-      case .enter, .escape, .navigation:
+      case .enter:
+        commitAllAsChineseLocked()
+        return .consumed
+      case .escape, .navigation:
         commitAllAsChineseLocked()
         return .passOn
       case .backspace, .chord:

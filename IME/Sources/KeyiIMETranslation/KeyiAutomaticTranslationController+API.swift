@@ -158,6 +158,15 @@ extension KeyiAutomaticTranslationController {
     }
   }
 
+  /// 打拼音时按回车、字母并进暂存段之后：暂存的还只有英文就原样放进输入框（和以前回车上屏字母一样，
+  /// 下一下回车才交给应用）；有汉字时什么都不做，字母留在段落里等翻译。改动在返回前同步交给 `sink`。
+  public func commitHeldIfEnglishOnly() {
+    onQueue {
+      guard !sentences.isEmpty, !KeyiAutomaticTranslationText.containsHan(heldTextLocked) else { return }
+      commitAllAsChineseLocked()
+    }
+  }
+
   /// 组合键等必须马上交给应用的提交：暂存文字按中文上屏，取消所有请求。
   /// 改动在返回前同步交给 `sink`。
   public func commitHeldAsChinese() {

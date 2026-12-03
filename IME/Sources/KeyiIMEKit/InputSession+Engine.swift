@@ -113,11 +113,13 @@ extension InputSession {
         case KeyiRimeKeyMapper.return:
             // Raw pinyin: keep what the user typed instead of swallowing it. While
             // text is held the letters join the sentence. 网址那一项高亮时照打的样子就是整段网址。
+            // 段落还只有英文（没有汉字）时回车把它放进输入框（commitHeldIfEnglishOnly），不留着等翻译。
             if isDomainOffer(at: highlightedIndex) {
                 acceptDomainOffer(client: client)
-                return true
+            } else {
+                commitRawInput(client: client, joiningHeldSentence: true)
             }
-            commitRawInput(client: client, joiningHeldSentence: true)
+            automaticTranslation.commitHeldIfEnglishOnly()
             return true
         case KeyiRimeKeyMapper.deleteForward:
             // Rime owns its own forward-delete keysym. Hand it to the engine and

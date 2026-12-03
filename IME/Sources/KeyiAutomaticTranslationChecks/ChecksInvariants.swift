@@ -130,7 +130,7 @@ func checkLimitsSpacingAndCache() {
     nh.confirm("。")
     expectEqual(nh.committed, "Hello. ", "no Han: a space with nothing held goes straight in")
     expectEqual(nh.controller.heldText, "abc。", "no Han: English after a paragraph opens the next one")
-    expectEqual(nh.press(.enter), .passOn, "no Han: Enter commits it unchanged and goes to the app")
+    expectEqual(nh.press(.enter), .consumed, "no Han: Enter puts it into the field unchanged, not sent")
     expectEqual(nh.committed, "Hello. abc。", "no Han: the English is committed as typed")
     expectEqual(nh.stub.count, 1, "no Han: it sends no request")
 

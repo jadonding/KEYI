@@ -182,7 +182,16 @@ func checkEnglishOpening() {
     h.arrive("Hello world, see you tomorrow")
     expectEqual(h.committed, "Hello world, see you tomorrow", "2b: the translation replaces the whole paragraph")
 
-    for key in [KeyiAutomaticTranslationKey.enter, .escape, .navigation] {
+    // 用户 2026-12-02：回车是把英文放进框里，不是发出去；下一下回车才交给应用。
+    let n = Harness()
+    n.confirm("auto")
+    expectEqual(n.press(.enter), .consumed, "2b: Enter with only English held is not sent to the app")
+    expectEqual(n.committed, "auto", "2b: Enter puts the English into the field unchanged")
+    expect(!n.controller.isHolding, "2b: nothing is held after Enter")
+    expectEqual(n.stub.count, 0, "2b: Enter sends no request for English")
+    expectEqual(n.press(.enter), .passOn, "2b: the next Enter goes to the app")
+
+    for key in [KeyiAutomaticTranslationKey.escape, .navigation] {
         let e = Harness()
         e.confirm("Hello")
         e.press(.space)
