@@ -96,7 +96,7 @@
 ### 从源码构建与安装
 
 > [!NOTE]
-> 实验版：目前只在作者本机日常使用，没有公证安装包，需要从源码构建（macOS 15+，Apple Silicon）。
+> 实验版：目前只在作者本机日常使用，没有公证安装包，需要从源码构建（macOS 15+，Apple Silicon 或 Intel）。
 > 已在 macOS 15 上的微信、浏览器、终端等常见输入框中使用；其他应用可能有光标定位或回写差异。
 
 ```sh
@@ -154,12 +154,23 @@ KEYI 可译是 macOS 和 Windows 的桌面输入翻译工具，也是 KEYI 输�
 <details>
 <summary><strong>macOS：从源码构建与签名</strong></summary>
 
-需要 macOS 15 或更高版本与 Xcode Command Line Tools：
+需要 macOS 15 或更高版本与带 Swift 6 的 Xcode Command Line Tools（26.5 验证过）：
 
 ```sh
 Scripts/test.sh
 Scripts/build-app.sh
 ```
+
+带 AMD 独显的 Intel Mac 可以让本地模型用显卡：官方 llama.cpp 的 Intel 包只有 CPU，先装 cmake，编一次显卡版，再构建：
+
+```sh
+brew install cmake
+Scripts/build-llama-vulkan.sh             # 下载固定版本的 llama.cpp、shaderc、MoltenVK 并编译，约 6 分钟
+Scripts/build-app.sh                      # 发现显卡版就打包它，没有就用官方 CPU 版
+```
+
+Apple 芯片不需要这一步，官方包自带 Metal。显卡版在 Radeon RX 6750 GRE 上验证过，其他型号未测。删掉 `.build` 后要重新编。
+运行时「翻译风格」页的「本机翻译」旁会写「显卡加速」或「CPU」。
 
 构建产物为 `.build/KEYI 可译.app`。首次使用时，在“系统设置 → 隐私与安全性 → 辅助功能”中允许 KEYI 可译。
 
@@ -207,7 +218,7 @@ Scripts/package-experimental-binaries.sh
 
 - API Key 保存在当前用户的系统凭据存储（macOS 钥匙串、Windows 凭据管理器），不写入仓库。
 - 使用云端翻译时，KEYI 可译只向你选择的服务发送待翻译文字。
-- 本地模型是 KEYI 自带的 Hy-MT2-1.8B：由你在设置里下载并校验 sha256，KEYI 打包官方 llama.cpp `llama-server` 运行，只走本用户 UNIX socket 加随机密钥，不对外监听。
+- 本地模型是 KEYI 自带的 Hy-MT2-1.8B：由你在设置里下载并校验 sha256，KEYI 打包 llama.cpp `llama-server` 运行（默认用官方包，Intel 显卡版从固定版本源码编译），只走本用户 UNIX socket 加随机密钥，不对外监听。
 - 本地模型模式可在本机使用完整输入框上下文以改善语境；该内容不离开本机。
 - macOS 仅从辅助功能接口读取可确认的选区；完全不暴露文本的控件不再通过剪贴板猜测来源。
 - 终端替换中断后，可从 KEYI 菜单复制保留的原命令，再手动恢复；退出应用会清除尚未取回的原命令。
@@ -215,7 +226,7 @@ Scripts/package-experimental-binaries.sh
 
 ## 状态
 
-- **KEYI 输入法**：实验版，只在作者本机日常使用；没有公证安装包，需从源码构建（macOS 15+，Apple Silicon）。
+- **KEYI 输入法**：实验版，只在作者本机日常使用；没有公证安装包，需从源码构建（macOS 15+，Apple Silicon 或 Intel）。
 - **Windows、Android、iOS 版输入法**：正在开发，源码暂未公开。
 - **KEYI 可译**：源码版本 1.1.8。实验二进制只用于自愿测试；Windows 10/11 真机的安装、升级、重启和签名验证仍未完成，macOS 实验包也未通过 Gatekeeper 公证。
 
@@ -244,7 +255,7 @@ no hotkey — just translate as you type.
 social posts, cross-border sales and remote work — anyone who thinks in Chinese but writes in
 English on macOS.
 
-**Status:** experimental. Build from source on macOS 15+ (Apple Silicon) with the three commands under
+**Status:** experimental. Build from source on macOS 15+ (Apple Silicon or Intel) with the three commands under
 [Build & install](#从源码构建与安装); see [IME/README.md](IME/README.md) for details.
 Windows, Android and iOS versions of the input method are in development and not yet open-sourced.
 
@@ -260,6 +271,7 @@ KEYI 站在这些开源项目上：
 [Ni 输入法](https://github.com/xiaomaolu/ni-input-method-open-source) ·
 [腾讯混元 Hy-MT2](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) ·
 [llama.cpp](https://github.com/ggml-org/llama.cpp) ·
+[MoltenVK](https://github.com/KhronosGroup/MoltenVK) ·
 [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) ·
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
 SCOWL。各组件保留原许可，见 [IME/THIRD_PARTY_NOTICES.md](IME/THIRD_PARTY_NOTICES.md)。

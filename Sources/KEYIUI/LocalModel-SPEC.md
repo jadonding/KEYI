@@ -67,7 +67,11 @@ tags:
 打包在 `Scripts/build-app.sh`。
 
 - **只走 UNIX socket**：服务监听运行目录里的 `llama.sock`，不开 TCP 端口；启动参数固定
-  `--offline --no-slots --no-webui --cache-ram 0 -c 8192 -np 1`。
+  `--offline --no-slots --no-webui --cache-ram 0 -c 8192 -np 1`；Intel Mac 另加 `-t`，取物理核数、最多 8，
+  占满所有核时生成会慢一个数量级。
+- **显卡还是 CPU**：`-lv 4` 让日志写出权重装到哪个设备（不含原文和译文），就绪时 `LocalModelDevice.parse`
+  据此判断，「翻译风格」页写「显卡加速」或「CPU」；没加载好或看不出时不写。不能看 `offloaded N layers to GPU`，
+  CPU 包也打印它。
 - **运行目录**：`Application Support/com.keyi.input-translator/run`（路径超出 `sun_path` 时退到
   `/tmp/keyi-<uid>-llama`）。必须是当前用户拥有的真实目录（不是符号链接），权限 0700，不对就改回或拒绝。
 - **密钥**：每次启动用 `SecRandomCopyBytes` 生成 32 字节随机 key，写成 0600 的 `llama.key`，
@@ -80,7 +84,9 @@ tags:
   （`…/Contents/Helpers/llama/llama-server`）时才发 SIGTERM，之后才删 pid 文件。
 - **打包与签名**：构建脚本下载固定版本并校验 sha256，只拷 `llama-server` 和它按 `@rpath` 引用的
   dylib（arm64 10 个；x64 没有 Metal 库，9 个）到 `Contents/Helpers/llama/`，并核对每个文件与本机架构一致，
-  不符就让构建失败；两种架构的解压目录分开。许可证放 `Contents/Resources/Licenses/`。每个文件用
+  不符就让构建失败；两种架构的解压目录分开。官方 x64 包只有 CPU；Intel Mac 先运行
+  `Scripts/build-llama-vulkan.sh` 编出显卡版（Vulkan 经 MoltenVK），构建脚本就改打包它，多带
+  `libggml-vulkan` 和 `libMoltenVK`，启动时加 `-fa off`（AMD 显卡上开着反而慢）。许可证放 `Contents/Resources/Licenses/`。每个文件用
   hardened runtime 签名；本地签名没有 Team ID，development/adhoc 模式给 llama-server 加
   `com.apple.security.cs.disable-library-validation`，distribution 用同一 Developer ID，不加。
 

@@ -121,6 +121,37 @@ enum LocalModelConnection {
     }
 }
 
+/// 模型实际跑在哪：按 llama-server 启动日志里权重装到了哪个设备判断，不看装的是哪个版本，
+/// 也不看「offloaded N layers to GPU」——官方 CPU 包没有显卡后端也照样打印那一行。
+enum LocalModelDevice: Equatable {
+    case gpu
+    case cpu
+
+    /// 日志里没有权重分布时返回 nil，界面就不写，不猜。
+    static func parse(log: String) -> LocalModelDevice? {
+        var gpuNames: [String] = []
+        var gpuSize = 0.0
+        var otherSize = 0.0
+        for line in log.split(whereSeparator: \.isNewline) {
+            if let range = line.range(of: ": using device ") {
+                if let name = line[range.upperBound...].split(separator: " ").first {
+                    gpuNames.append(String(name))
+                }
+            } else if let range = line.range(of: " model buffer size = "),
+                      let name = line[..<range.lowerBound].split(separator: " ").last,
+                      let size = line[range.upperBound...].split(separator: " ").first.flatMap({ Double($0) }) {
+                if gpuNames.contains(where: { name == $0 || name.hasPrefix($0 + "_") }) {
+                    gpuSize += size
+                } else {
+                    otherSize += size
+                }
+            }
+        }
+        guard gpuSize + otherSize > 0 else { return nil }
+        return gpuSize > otherSize ? .gpu : .cpu
+    }
+}
+
 /// 主应用持有的常驻 llama-server：选中本地模型且模型已下载时运行，
 /// 意外退出就重启，连续 `maxConsecutiveFailures` 次没能就绪便停下并记下失败原因。
 @MainActor
@@ -134,6 +165,30 @@ final class LocalModelServer {
 
     static let maxConsecutiveFailures = 3
     static let contextLength = 8192
+
+    /// Intel Mac 上给 llama-server 的线程数。默认会占满所有核，和别的程序争核时线程互相空等，
+    /// 生成速度掉一个数量级（16 线程 0.76 token/s，8 线程 17.7）；超过 8 个线程也不再变快。
+    nonisolated static func intelThreadCount(physicalCores: Int) -> Int {
+        max(1, min(8, physicalCores))
+    }
+
+    /// 显卡版（Vulkan）在 AMD 显卡上开 flash attention 反而慢一半多，关掉；别的版本不传，沿用默认。
+    private var vulkanArguments: [String] {
+        let library = helperURL.deletingLastPathComponent().appendingPathComponent("libggml-vulkan.0.dylib")
+        return FileManager.default.fileExists(atPath: library.path) ? ["-fa", "off"] : []
+    }
+
+    /// Apple 芯片上 llama.cpp 自己按性能核数选，不干预。
+    private nonisolated static var threadArguments: [String] {
+        #if arch(x86_64)
+        var cores: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        sysctlbyname("hw.physicalcpu", &cores, &size, nil, 0)
+        return ["-t", String(intelThreadCount(physicalCores: Int(cores)))]
+        #else
+        return []
+        #endif
+    }
     static let shared = LocalModelServer(
         helperURL: Bundle.main.bundleURL
             .appendingPathComponent("Contents/Helpers/llama/llama-server"),
@@ -146,6 +201,8 @@ final class LocalModelServer {
         }
     }
     var onStateChange: ((State) -> Void)?
+    /// 就绪时才有值；先于 `state` 变成就绪更新，`onStateChange` 里读到的就是这次启动的。
+    private(set) var device: LocalModelDevice?
 
     private let helperURL: URL
     private let runDirectory: LocalModelRunDirectory
@@ -194,6 +251,7 @@ final class LocalModelServer {
         }
         process = nil
         modelURL = nil
+        device = nil
         terminateRecordedHelper()
         runDirectory.clear(
             runDirectory.keyURL, runDirectory.pidURL, runDirectory.socketURL, runDirectory.failureURL
@@ -204,6 +262,7 @@ final class LocalModelServer {
     private func launch() {
         guard let modelURL else { return }
         generation += 1
+        device = nil
         let launchGeneration = generation
         runDirectory.clear(runDirectory.failureURL)
         do {
@@ -235,8 +294,10 @@ final class LocalModelServer {
                 "--no-webui",
                 "--offline",
                 "--no-slots",
-                "--cache-ram", "0"
-            ]
+                "--cache-ram", "0",
+                // 4 级日志才写权重装到哪个设备；仍不含原文和译文。
+                "-lv", "4"
+            ] + Self.threadArguments + vulkanArguments
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = log
             process.standardError = log
@@ -286,6 +347,8 @@ final class LocalModelServer {
     private func becameReady(generation launchGeneration: Int, modelURL: URL) {
         guard generation == launchGeneration else { return }
         failures = 0
+        device = (try? Data(contentsOf: runDirectory.logURL))
+            .flatMap { LocalModelDevice.parse(log: String(decoding: $0, as: UTF8.self)) }
         state = .ready(modelURL)
     }
 

@@ -84,6 +84,8 @@ final class AppModel: ObservableObject {
     /// 自建节点的地址（https，模型文件名接在后面）。
     @Published private(set) var localModelDownloadCustomURL: String
     @Published private(set) var localModelServerState: LocalModelServer.State = .stopped
+    /// 本地模型此刻跑在显卡还是 CPU；没加载好时为 nil。
+    @Published private(set) var localModelDevice: LocalModelDevice?
     @Published private(set) var showsLocalModelMigrationNotice: Bool
     @Published private(set) var systemTranslationHostRequestID: UUID?
     @Published var settingsSection: SettingsSection = .translation
@@ -375,10 +377,12 @@ final class AppModel: ObservableObject {
     func syncLocalModelServer() {
         guard managesLocalModelServer else { return }
         localModelServer.onStateChange = { [weak self] state in
+            self?.localModelDevice = self?.localModelServer.device
             self?.localModelServerState = state
         }
         let model = selectedProviderID == .localModel ? installedLocalModelInUse : nil
         localModelServer.run(modelAt: model.map(localModelStorage.fileURL(for:)))
+        localModelDevice = localModelServer.device
         localModelServerState = localModelServer.state
     }
 

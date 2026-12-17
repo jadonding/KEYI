@@ -33,7 +33,7 @@ struct TranslationPage: View {
 
             StyleSection(
                 title: strings.localStylesGroup,
-                detail: strings.localGroupDetail(model.engineLabel(for: .natural)),
+                detail: strings.localGroupDetail(model.engineLabel(for: .natural), device: localDevice),
                 tint: KEYIPalette.local,
                 status: localStatus(strings),
                 styles: KEYITranslationStyle.allCases.filter { !$0.usesCloud },
@@ -80,6 +80,12 @@ struct TranslationPage: View {
             .padding(.vertical, 8)
             .background(KEYIPalette.chip, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
+    }
+
+    /// 只在本地模型正用着且已就绪时写显卡或 CPU；没加载时没有「正在用」可说。
+    private var localDevice: LocalModelDevice? {
+        guard model.selectedProviderID == .localModel, case .ready = model.localModelServerState else { return nil }
+        return model.localModelDevice
     }
 
     /// 本机组的状态：就绪时不写（组名旁已写「文字不出本机」）；没就绪时说缺什么、暂用什么。

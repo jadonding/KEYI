@@ -121,6 +121,18 @@ if [[ ! -d "$LLAMA_SOURCE_DIR" ]]; then
     tar -xzf "$LLAMA_ARCHIVE" -C "$LLAMA_SOURCE_DIR.partial" --strip-components 1
     mv "$LLAMA_SOURCE_DIR.partial" "$LLAMA_SOURCE_DIR"
 fi
+# Intel Mac 上用 Scripts/build-llama-vulkan.sh 编过显卡版就打包显卡版。
+LLAMA_VULKAN_DIR="$BUILD_DIR/vendor/llama-$LLAMA_BUILD-x64-vulkan"
+if [[ "$LLAMA_ARCH" == "x64" ]]; then
+    if [[ -x "$LLAMA_VULKAN_DIR/llama-server" ]]; then
+        echo "本地模型组件：显卡版（Vulkan）" >&2
+        LLAMA_SOURCE_DIR="$LLAMA_VULKAN_DIR"
+        # 自己编的这版不含联网推理用的 rpc 库。
+        LLAMA_LIBRARIES=("${(@)LLAMA_LIBRARIES:#libggml-rpc.0.dylib}" libggml-vulkan.0.dylib libMoltenVK.dylib)
+    else
+        echo "本地模型组件：官方 CPU 版；有 AMD 独显时可先运行 Scripts/build-llama-vulkan.sh" >&2
+    fi
+fi
 mkdir -p "$LLAMA_HELPER_DIR"
 # 包里的库名是指向带版本号文件的符号链接；按 @rpath 引用的名字复制实体文件。
 for LLAMA_FILE in llama-server "${LLAMA_LIBRARIES[@]}"; do
@@ -133,6 +145,9 @@ done
 # Helpers 里只能放代码，许可证放 Resources。
 mkdir -p "$APP_DIR/Contents/Resources/Licenses"
 cp "$LLAMA_SOURCE_DIR/LICENSE" "$APP_DIR/Contents/Resources/Licenses/llama.cpp-LICENSE"
+if [[ -f "$LLAMA_SOURCE_DIR/MoltenVK-LICENSE" ]]; then
+    cp "$LLAMA_SOURCE_DIR/MoltenVK-LICENSE" "$APP_DIR/Contents/Resources/Licenses/MoltenVK-LICENSE"
+fi
 for LLAMA_FILE in "${LLAMA_LIBRARIES[@]}"; do
     codesign \
         --force \

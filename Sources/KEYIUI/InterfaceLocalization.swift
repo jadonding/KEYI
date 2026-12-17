@@ -549,8 +549,15 @@ extension InterfaceStrings {
     var styleQuestion: String { isEnglish ? "What kind of English do you want?" : "想要什么样的英文？" }
     var styleIntro: String { isEnglish ? "Pick a style; KEYI decides which model to use." : "选一种风格，KEYI 自己决定用哪个模型。" }
     var sampleSourceLabel: String { isEnglish ? "Sample" : "示例原文" }
-    func localGroupDetail(_ engine: String) -> String {
-        isEnglish ? "\(engine) · text stays on this Mac" : "\(engine) · 文字不出本机"
+    func localGroupDetail(_ engine: String, device: LocalModelDevice? = nil) -> String {
+        let deviceName: String? = switch device {
+        case .gpu: isEnglish ? "GPU" : "显卡加速"
+        case .cpu: "CPU"
+        case nil: nil
+        }
+        return [engine, deviceName, isEnglish ? "text stays on this Mac" : "文字不出本机"]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
     func cloudGroupDetail(_ engine: String) -> String {
         isEnglish ? "\(engine) · only the text being translated is sent" : "\(engine) · 只发送这一段待译文字"

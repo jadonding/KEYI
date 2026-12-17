@@ -12,6 +12,8 @@ host = args[args.index("--host") + 1]
 key = open(args[args.index("--api-key-file") + 1]).read().strip()
 with open(os.path.join(os.path.dirname(host), "args"), "w") as f:
     f.write("\\n".join(args))
+print("0.00 I llama_prepare_model_devices: using device Vulkan0 (AMD) (unknown id) - 12271 MiB free")
+print("0.00 I load_tensors:      Vulkan0 model buffer size =  1815.26 MiB", flush=True)
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(host)
 server.listen(4)
@@ -63,6 +65,21 @@ func runLocalModelServerChecks() async throws -> Int {
     check(try LocalModelHTTPClient.parse(untilClose, atEnd: true)?.body == Data("boom".utf8), "连接关闭后应返回已收到的响应体")
     check((try? LocalModelHTTPClient.parse(Data("SSH-2.0\r\n\r\n".utf8), atEnd: false)) == nil, "非 HTTP 响应应报错")
 
+    // 显卡还是 CPU：取自 b12032 的真实日志
+    let usingVulkan = "0.00.736.806 I llama_prepare_model_devices: using device Vulkan0 (AMD Radeon RX 6750 GRE) (unknown id) - 12271 MiB free\n"
+    let offloaded = "0.00.959.348 I load_tensors: offloaded 33/33 layers to GPU\n"
+    let cpuWeights = "0.00.444.376 I load_tensors:   CPU_Mapped model buffer size =  1815.26 MiB\n"
+    let gpuWeights = "0.00.959.353 I load_tensors:   CPU_Mapped model buffer size =   250.72 MiB\n"
+        + "0.00.959.354 I load_tensors:      Vulkan0 model buffer size =  1815.26 MiB\n"
+    check(LocalModelDevice.parse(log: usingVulkan + offloaded + gpuWeights) == .gpu, "权重在显卡上应报告显卡")
+    check(LocalModelDevice.parse(log: offloaded + cpuWeights) == .cpu, "官方 CPU 包也打印 offloaded，仍应报告 CPU")
+    check(LocalModelDevice.parse(log: usingVulkan + cpuWeights) == .cpu, "找到显卡但权重都在内存里应报告 CPU")
+    check(LocalModelDevice.parse(log: usingVulkan) == nil, "看不出权重在哪时不应猜")
+    let chinese = InterfaceStrings(language: .simplifiedChinese)
+    check(chinese.localGroupDetail("Hy-MT2", device: .gpu) == "Hy-MT2 · 显卡加速 · 文字不出本机", "应写明显卡加速")
+    check(chinese.localGroupDetail("Hy-MT2", device: .cpu) == "Hy-MT2 · CPU · 文字不出本机", "应写明 CPU")
+    check(chinese.localGroupDetail("Hy-MT2") == "Hy-MT2 · 文字不出本机", "不知道时不写设备")
+
     let root = URL(fileURLWithPath: "/tmp/kls-\(UUID().uuidString.prefix(8))", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -102,6 +119,7 @@ func runLocalModelServerChecks() async throws -> Int {
     check(server.state == .starting(model), "启动后应处于加载中")
     try await waitFor { server.state == .ready(model) }
     check(states == [.starting(model), .ready(model)], "状态应依次为加载中、就绪")
+    check(server.device == .gpu, "就绪后应按启动日志报告设备")
     check(mode(runDirectory.url) == 0o700, "运行目录权限应为 0700")
     check(mode(runDirectory.keyURL) == 0o600, "key 文件权限应为 0600")
     check(mode(runDirectory.logURL) == 0o600, "日志文件权限应为 0600")
@@ -109,6 +127,16 @@ func runLocalModelServerChecks() async throws -> Int {
         .components(separatedBy: "\n")
     check(arguments.contains("--offline") && arguments.contains("--no-slots") && arguments.contains("--no-webui"), "应关闭联网、slots 接口和网页界面")
     check(flag("-c", in: arguments) == "8192" && flag("-np", in: arguments) == "1", "应给唯一的 slot 8192 上下文")
+    #if arch(x86_64)
+    let threads = flag("-t", in: arguments).flatMap(Int.init) ?? 0
+    check((1...8).contains(threads), "Intel Mac 上应限制线程数，占满所有核时生成会慢一个数量级")
+    check(LocalModelServer.intelThreadCount(physicalCores: 16) == 8, "核数多时线程数最多 8")
+    check(LocalModelServer.intelThreadCount(physicalCores: 4) == 4, "核数少时线程数等于物理核数")
+    check(LocalModelServer.intelThreadCount(physicalCores: 0) == 1, "读不到核数时至少 1 个线程")
+    #else
+    check(flag("-t", in: arguments) == nil, "Apple 芯片沿用 llama.cpp 按性能核选的线程数")
+    #endif
+    check(flag("-fa", in: arguments) == nil, "没有 Vulkan 库时不应改 flash attention")
     check(flag("-m", in: arguments) == model.path, "应加载指定的模型文件")
     check(flag("--host", in: arguments) == runDirectory.socketURL.path, "应只监听运行目录里的 socket")
 
@@ -125,6 +153,7 @@ func runLocalModelServerChecks() async throws -> Int {
     check(server.state == .ready(model), "同一模型已在运行时不应重启")
     server.stop()
     check(server.state == .stopped, "停止后状态应为已停止")
+    check(server.device == nil, "停止后不应再报告设备")
     try await waitFor { kill(pid, 0) != 0 }
     let leftovers = [runDirectory.keyURL, runDirectory.pidURL, runDirectory.socketURL]
         .filter { FileManager.default.fileExists(atPath: $0.path) }
@@ -158,10 +187,16 @@ func runLocalModelServerChecks() async throws -> Int {
     try recoveryDirectory.prepare()
     try Data(String(stale.processIdentifier).utf8).write(to: recoveryDirectory.pidURL)
     let recovering = LocalModelServer(helperURL: fakeHelper, runDirectory: recoveryDirectory, readyTimeout: .seconds(10))
+    let vulkanLibrary = root.appendingPathComponent("libggml-vulkan.0.dylib")
+    FileManager.default.createFile(atPath: vulkanLibrary.path, contents: Data())
     recovering.run(modelAt: model)
     try await waitFor { !stale.isRunning }
     try await waitFor { recovering.state == .ready(model) }
     check(!stale.isRunning, "新实例启动时应结束上次留下的 helper")
+    let vulkanArguments = try String(contentsOf: recoveryDirectory.url.appendingPathComponent("args"), encoding: .utf8)
+        .components(separatedBy: "\n")
+    check(flag("-fa", in: vulkanArguments) == "off", "带 Vulkan 库时应关闭 flash attention")
+    try FileManager.default.removeItem(at: vulkanLibrary)
     recovering.stop()
 
     try Data(String(unrelated.processIdentifier).utf8).write(to: recoveryDirectory.pidURL)
