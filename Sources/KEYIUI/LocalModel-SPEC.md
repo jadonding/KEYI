@@ -90,6 +90,17 @@ tags:
   hardened runtime 签名；本地签名没有 Team ID，development/adhoc 模式给 llama-server 加
   `com.apple.security.cs.disable-library-validation`，distribution 用同一 Developer ID，不加。
 
+## 显卡加速（Intel Mac）
+
+代码在 `LocalModelGPU.swift`。「高级 → 本机模型」下的「显卡加速」一行只在 Intel Mac 找到 AMD 独显
+（非核显、支持 Mac2、可用显存至少 3 GB）时出现：
+
+- 包里已带显卡版写「已内置」；没带时是「安装 Vulkan」按钮，装好写「已安装」并可移除。
+- 按钮下载的是编好的 Vulkan 版 llama-server（`Scripts/package-gpu-component.sh` 打包，ad-hoc 签名，
+  不在用户机器上编译），放在分支 `gpu-component`，按提交号取，字节数和 sha256 写死在代码里。
+  校验通过才解压到 `Application Support/com.keyi.input-translator/Components/`，检查完整后改名到正式目录。
+- 装了就优先用它。组件连续 3 次起不来时，本次运行改用包里的 CPU 版并在这一行说明，翻译不停。
+
 ## 翻译请求
 
 - Hy-MT2 不用系统提示：只发一条 user 消息（`HyMTPromptBuilder`，取自官方 README 的中文模板）。

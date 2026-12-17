@@ -161,7 +161,8 @@ Scripts/test.sh
 Scripts/build-app.sh
 ```
 
-带 AMD 独显的 Intel Mac 可以让本地模型用显卡：官方 llama.cpp 的 Intel 包只有 CPU，先装 cmake，编一次显卡版，再构建：
+带 AMD 独显的 Intel Mac 可以让本地模型用显卡：在「高级 → 显卡加速」点「安装 Vulkan」（约 24 MB），不用编译。
+也可以自己编一份打进包里（官方 llama.cpp 的 Intel 包只有 CPU）：先装 cmake，编一次显卡版，再构建：
 
 ```sh
 brew install cmake

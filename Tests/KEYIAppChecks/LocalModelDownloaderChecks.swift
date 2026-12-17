@@ -387,3 +387,137 @@ private final class ProgressLog: @unchecked Sendable {
         lock.withLock { storage }
     }
 }
+
+/// 「显卡加速」：认显卡、装组件、坏包不装、起不来时换回 CPU 版。
+@MainActor
+func runLocalModelGPUChecks() async throws -> Int {
+    var checks = 0
+    func check(_ condition: Bool, _ message: String) {
+        checks += 1
+        if !condition { fatalError(message) }
+    }
+    func waitFor(_ message: String, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock().now + .seconds(15)
+        while !condition() {
+            guard ContinuousClock().now < deadline else { fatalError("等待超时：\(message)") }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+    let gib: UInt64 = 1 << 30
+    func card(_ name: String, low: Bool = false, mac2: Bool = true, memory: UInt64 = 8) -> LocalModelGPU.Candidate {
+        .init(name: name, isLowPower: low, supportsMac2: mac2, memoryBytes: memory * gib)
+    }
+    let intel = card("Intel UHD Graphics 630", low: true, memory: 1)
+    check(LocalModelGPU.usable([intel, card("AMD Radeon Pro 5500M", memory: 4)]) == "AMD Radeon Pro 5500M", "应认出 AMD 独显")
+    check(LocalModelGPU.usable([card("AMD Radeon A"), card("AMD Radeon B", memory: 12)]) == "AMD Radeon B", "有几块时取显存大的")
+    check(LocalModelGPU.usable([intel]) == nil, "只有核显时不该出现按钮")
+    check(LocalModelGPU.usable([card("AMD Radeon", memory: 2)]) == nil, "显存装不下模型时不该出现按钮")
+    check(LocalModelGPU.usable([card("Apple M3")]) == nil, "Apple 芯片不用装")
+
+    let files = FileManager.default
+    let root = URL(fileURLWithPath: "/tmp/kgpu-\(UUID().uuidString.prefix(8))", isDirectory: true)
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    func helper(_ directory: URL, vulkan: Bool) throws {
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        let server = directory.appendingPathComponent("llama-server")
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: server)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path)
+        if vulkan { try Data().write(to: directory.appendingPathComponent(LocalModelServer.vulkanLibraryName)) }
+    }
+    func package(vulkan: Bool) throws -> Data {
+        let stage = root.appendingPathComponent("stage-\(vulkan)", isDirectory: true)
+        try helper(stage.appendingPathComponent(LocalModelGPUComponent.directoryName, isDirectory: true), vulkan: vulkan)
+        let archive = root.appendingPathComponent("\(vulkan).tar.gz")
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-czf", archive.path, "-C", stage.path, LocalModelGPUComponent.directoryName]
+        try tar.run()
+        tar.waitUntilExit()
+        return try Data(contentsOf: archive)
+    }
+    func component(_ name: String, _ data: Data, sha256: String? = nil) -> LocalModelGPUComponent {
+        LocalModelGPUComponent(
+            storage: LocalModelStorage(
+                directory: root.appendingPathComponent(name, isDirectory: true), availableCapacity: { _ in nil }
+            ),
+            package: LocalTranslationModel(
+                tier: .standard, displayName: "", summary: "", fileName: "gpu.tar.gz", byteCount: Int64(data.count),
+                sha256: sha256 ?? LocalModelDownloader.hex(SHA256.hash(data: data)), downloadURLs: [], usesSceneContext: false
+            ),
+            node: LocalModelDownloadNode(id: "gpu", name: "GPU", baseURL: "https://gpu.test/")
+        )
+    }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [DownloadStubProtocol.self]
+    let session = URLSession(configuration: configuration)
+
+    let good = try package(vulkan: true)
+    DownloadStubProtocol.reply = { _ in .body(status: 200, data: good) }
+    let installed = component("Components", good)
+    check(installed.helperURL == nil, "没装时没有 helper")
+    try await installed.install(session: session) { _ in }
+    check(installed.helperURL != nil, "装好后应能找到 llama-server")
+    check(try files.contentsOfDirectory(atPath: installed.storage.directory.path) == [LocalModelGPUComponent.directoryName],
+          "装好后不留压缩包和临时目录")
+
+    let tampered = component("tampered", good, sha256: String(repeating: "0", count: 64))
+    check((try? await tampered.install(session: session) { _ in }) == nil && tampered.helperURL == nil, "校验不符时不能装")
+    let incomplete = try package(vulkan: false)
+    DownloadStubProtocol.reply = { _ in .body(status: 200, data: incomplete) }
+    let broken = component("broken", incomplete)
+    do {
+        try await broken.install(session: session) { _ in }
+        check(false, "缺库的包不该装上")
+    } catch {
+        check(error as? LocalModelGPUComponentError == .unpackFailed && broken.helperURL == nil, "缺库的包应报不完整")
+    }
+
+    // 组件起不来：换回包里的 CPU 版，说明原因；移除后又能装。
+    let suite = "KEYIGPUChecks-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let models = LocalModelStorage(directory: root.appendingPathComponent("Models", isDirectory: true))
+    let standard = LocalTranslationModelCatalog.model(for: .standard)
+    try models.prepareDirectory()
+    files.createFile(atPath: models.fileURL(for: standard).path, contents: nil)
+    let sparse = try FileHandle(forWritingTo: models.fileURL(for: standard))
+    try sparse.truncate(atOffset: UInt64(standard.byteCount))
+    try sparse.close()
+    try models.markVerified(standard)
+    let bundled = root.appendingPathComponent("bundled", isDirectory: true)
+    try helper(bundled, vulkan: false)
+    let server = LocalModelServer(
+        helperURL: bundled.appendingPathComponent("llama-server"),
+        runDirectory: LocalModelRunDirectory(url: root.appendingPathComponent("run", isDirectory: true)),
+        restartDelay: .milliseconds(10)
+    )
+    func appModel(gpu: String?, server: LocalModelServer) -> AppModel {
+        AppModel(
+            settings: TranslationSettingsStore(defaults: defaults),
+            hotKeySettings: HotKeySettingsStore(defaults: defaults),
+            localModelStorage: models, localModelServer: server, gpuComponent: installed, gpuName: gpu
+        )
+    }
+    check(appModel(gpu: nil, server: server).localModelGPUState == .unsupported, "没有独显时不显示这一行")
+    let model = appModel(gpu: "AMD Radeon", server: server)
+    model.selectTranslationStyle(.natural)
+    check(model.localModelGPUState == .installed, "装过组件应显示已安装")
+    model.startManagingLocalModelServer()
+    check(server.helperURL == installed.helperURL, "装了组件应优先用它")
+    try await waitFor("换回 CPU 版") { server.helperURL == server.bundledHelperURL }
+    check(model.localModelGPUError != nil, "换回 CPU 时应说明")
+    try await waitFor("CPU 版也放弃后停住") { server.state == .failed(.failed) }
+    check(server.helperURL == server.bundledHelperURL, "CPU 版失败后不应来回切换")
+    model.removeGPUComponent()
+    check(model.localModelGPUState == .available && installed.helperURL == nil && model.localModelGPUError == nil, "移除后应能重新安装")
+    server.stop()
+    let bundledVulkan = root.appendingPathComponent("bundled-vulkan", isDirectory: true)
+    try helper(bundledVulkan, vulkan: true)
+    let withVulkan = LocalModelServer(
+        helperURL: bundledVulkan.appendingPathComponent("llama-server"),
+        runDirectory: LocalModelRunDirectory(url: root.appendingPathComponent("run2", isDirectory: true))
+    )
+    check(appModel(gpu: "AMD Radeon", server: withVulkan).localModelGPUState == .bundled, "包里自带显卡版时不用装")
+    return checks
+}

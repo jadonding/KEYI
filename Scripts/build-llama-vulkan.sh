@@ -64,6 +64,8 @@ cmake --install "$WORK/spirv-build" >/dev/null
 # 这个版本的 bfloat16 着色器在新版 glslc 下编不过；AMD 显卡在 macOS 上用不到，关掉它的探测。
 perl -0pi -e 's/^    test_shader_extension_support\(\s*"GL_EXT_bfloat16".*?\)\n//ms' \
     "$WORK/llama.cpp/ggml/src/ggml-vulkan/CMakeLists.txt"
+# 编出来的文件会发布给别人下载，源码路径里不留本机用户名。
+PREFIX_MAP="-ffile-prefix-map=$WORK/="
 cmake -S "$WORK/llama.cpp" -B "$WORK/llama-build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH=@loader_path \
@@ -71,7 +73,8 @@ cmake -S "$WORK/llama.cpp" -B "$WORK/llama-build" -DCMAKE_BUILD_TYPE=Release \
     -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF \
     -DLLAMA_BUILD_NUMBER="${LLAMA_BUILD#b}" \
-    -DCMAKE_PREFIX_PATH="$WORK/spirv" -DCMAKE_CXX_FLAGS="-I$WORK/spirv/include" \
+    -DCMAKE_PREFIX_PATH="$WORK/spirv" \
+    -DCMAKE_C_FLAGS="$PREFIX_MAP" -DCMAKE_CXX_FLAGS="$PREFIX_MAP -I$WORK/spirv/include" \
     -DVulkan_INCLUDE_DIR="$MOLTENVK/include" -DVulkan_LIBRARY="$MOLTENVK_DYLIB" \
     -DVulkan_GLSLC_EXECUTABLE="$WORK/shaderc-build/glslc/glslc" >/dev/null
 cmake --build "$WORK/llama-build" --target llama-server -j "$JOBS" >/dev/null

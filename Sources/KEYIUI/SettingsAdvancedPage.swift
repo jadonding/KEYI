@@ -49,6 +49,10 @@ struct AdvancedPage: View {
                         LocalModelControl(model: model)
                     }
                 }
+                if model.localModelGPUState != .unsupported {
+                    SettingsDivider()
+                    LocalModelGPURow(model: model)
+                }
                 SettingsDivider()
                 LocalModelNodeRows(model: model)
                 SettingsDivider()
@@ -392,6 +396,50 @@ private struct LocalModelNodeRows: View {
 }
 
 // MARK: - 本地模型档位
+
+/// 「显卡加速」：Intel Mac 有 AMD 独显时才有这一行。没装时是「安装 Vulkan」按钮，装好可移除。
+private struct LocalModelGPURow: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let strings = model.strings
+        let total = LocalModelGPUComponent.archive.byteCount
+        SettingsRow(
+            label: strings.gpuRowLabel,
+            note: model.localModelGPUName,
+            detail: model.localModelGPUError,
+            detailColor: KEYIPalette.danger,
+            help: strings.gpuRowDetail
+        ) {
+            HStack(spacing: 8) {
+                switch model.localModelGPUState {
+                case .unsupported:
+                    EmptyView()
+                case .bundled:
+                    Text(strings.gpuBundled).font(.system(size: 12)).foregroundStyle(KEYIPalette.ink2)
+                case .available:
+                    Button(strings.gpuInstall(size(total))) { model.installGPUComponent() }
+                case let .downloading(bytes):
+                    ProgressView(value: Double(min(bytes, total)), total: Double(total))
+                        .tint(KEYIPalette.local)
+                        .frame(width: 110)
+                    Text(bytes < total ? "\(size(bytes)) / \(size(total))" : strings.gpuInstalling)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Button(strings.cancel) { model.cancelGPUComponentInstall() }
+                case .installed:
+                    Text(strings.gpuInstalled).font(.system(size: 12)).foregroundStyle(KEYIPalette.ink2)
+                    Button(strings.gpuRemove) { model.removeGPUComponent() }
+                }
+            }
+        }
+    }
+
+    private func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
 
 /// 本机模型一行右边：轻量、标准两档按钮，在用的那档描边并写「正在使用」；没下载的档位点了就下载并在下完后使用。
 /// 删除和模型许可收在「更多」菜单里。正在下载时换成进度条和取消。

@@ -174,8 +174,7 @@ final class LocalModelServer {
 
     /// 显卡版（Vulkan）在 AMD 显卡上开 flash attention 反而慢一半多，关掉；别的版本不传，沿用默认。
     private var vulkanArguments: [String] {
-        let library = helperURL.deletingLastPathComponent().appendingPathComponent("libggml-vulkan.0.dylib")
-        return FileManager.default.fileExists(atPath: library.path) ? ["-fa", "off"] : []
+        Self.hasVulkan(helperURL: helperURL) ? ["-fa", "off"] : []
     }
 
     /// Apple 芯片上 llama.cpp 自己按性能核数选，不干预。
@@ -189,6 +188,7 @@ final class LocalModelServer {
         return []
         #endif
     }
+    nonisolated static let vulkanLibraryName = "libggml-vulkan.0.dylib"
     static let shared = LocalModelServer(
         helperURL: Bundle.main.bundleURL
             .appendingPathComponent("Contents/Helpers/llama/llama-server"),
@@ -204,7 +204,9 @@ final class LocalModelServer {
     /// 就绪时才有值；先于 `state` 变成就绪更新，`onStateChange` 里读到的就是这次启动的。
     private(set) var device: LocalModelDevice?
 
-    private let helperURL: URL
+    /// 包里自带的 llama-server；装了显卡组件时实际用 `helperURL`。
+    let bundledHelperURL: URL
+    private(set) var helperURL: URL
     private let runDirectory: LocalModelRunDirectory
     private let readyTimeout: Duration
     private let restartDelay: Duration
@@ -221,10 +223,24 @@ final class LocalModelServer {
         readyTimeout: Duration = .seconds(120),
         restartDelay: Duration = .seconds(1)
     ) {
+        self.bundledHelperURL = helperURL
         self.helperURL = helperURL
         self.runDirectory = runDirectory
         self.readyTimeout = readyTimeout
         self.restartDelay = restartDelay
+    }
+
+    /// 换用另一个 llama-server（装了或删了显卡组件）；先停掉正在跑的，由调用方再 `run`。
+    func useHelper(_ url: URL) {
+        guard url != helperURL else { return }
+        stop()
+        helperURL = url
+    }
+
+    static func hasVulkan(helperURL: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: helperURL.deletingLastPathComponent().appendingPathComponent(vulkanLibraryName).path
+        )
     }
 
     /// 让服务加载 `modelURL`；传 nil 即停止。同一模型已在运行或启动时不做任何事。
@@ -412,7 +428,9 @@ final class LocalModelServer {
         guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return }
         let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         let helperPath = helperURL.resolvingSymlinksInPath().path
-        guard path == helperPath || path.hasSuffix("/Contents/Helpers/llama/llama-server") else {
+        guard path == helperPath
+            || path.hasSuffix("/Contents/Helpers/llama/llama-server")
+            || path.hasSuffix("/Components/\(LocalModelGPUComponent.directoryName)/llama-server") else {
             return
         }
         kill(pid, SIGTERM)

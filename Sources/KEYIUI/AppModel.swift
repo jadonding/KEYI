@@ -86,6 +86,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var localModelServerState: LocalModelServer.State = .stopped
     /// 本地模型此刻跑在显卡还是 CPU；没加载好时为 nil。
     @Published private(set) var localModelDevice: LocalModelDevice?
+    /// 「高级」里「显卡加速」那一行：这台 Mac 的独显名字、状态和最近一次出错。
+    let localModelGPUName: String?
+    @Published private(set) var localModelGPUState: LocalModelGPUState = .unsupported
+    @Published private(set) var localModelGPUError: String?
     @Published private(set) var showsLocalModelMigrationNotice: Bool
     @Published private(set) var systemTranslationHostRequestID: UUID?
     @Published var settingsSection: SettingsSection = .translation
@@ -119,6 +123,10 @@ final class AppModel: ObservableObject {
     private var terminalDraftEditorProcess: Process?
     private let localModelStorage: LocalModelStorage
     private let localModelServer: LocalModelServer
+    private let gpuComponent: LocalModelGPUComponent
+    private var gpuInstallTask: Task<Void, Never>?
+    /// 显卡组件这次启动失败过：本次运行期间改用自带的 CPU 版，重开 KEYI 或重装再试。
+    private var gpuComponentFailed = false
     private var localModelDownloadTasks: [LocalTranslationModelTier: Task<Void, Never>] = [:]
     private var styleObserver: NSObjectProtocol?
 
@@ -129,6 +137,8 @@ final class AppModel: ObservableObject {
         presentSettings: @escaping @MainActor () -> Void = { SettingsWindowController.shared.show() },
         localModelStorage: LocalModelStorage = .standard,
         localModelServer: LocalModelServer? = nil,
+        gpuComponent: LocalModelGPUComponent = .standard,
+        gpuName: String? = LocalModelGPU.detect(),
         systemTranslationTimeoutSeconds: TimeInterval = 60,
         systemTranslator: @escaping @Sendable (TranslationRequest) async throws -> String = { request in
             try await KEYITranslationAppleSessionPool.shared.translate(
@@ -153,6 +163,8 @@ final class AppModel: ObservableObject {
         self.hotKeyConfiguration = hotKeySettings.configuration
         self.localModelStorage = localModelStorage
         self.localModelServer = localModelServer ?? .shared
+        self.gpuComponent = gpuComponent
+        self.localModelGPUName = gpuName
         self.localModelTier = settings.localModelTier()
         self.localModelDownloadNode = settings.localModelDownloadNode()
         self.localModelDownloadCustomURL = settings.localModelDownloadCustomURL()
@@ -173,6 +185,7 @@ final class AppModel: ObservableObject {
                     : nil
             }
         )
+        refreshGPUState()
         refreshRoute()
         // 输入法菜单里切换风格时，菜单栏和设置窗口跟着变。
         styleObserver = DistributedNotificationCenter.default().addObserver(
@@ -379,11 +392,90 @@ final class AppModel: ObservableObject {
         localModelServer.onStateChange = { [weak self] state in
             self?.localModelDevice = self?.localModelServer.device
             self?.localModelServerState = state
+            self?.fallBackToCPUIfNeeded(state)
         }
+        localModelServer.useHelper(localModelHelperURL)
         let model = selectedProviderID == .localModel ? installedLocalModelInUse : nil
         localModelServer.run(modelAt: model.map(localModelStorage.fileURL(for:)))
         localModelDevice = localModelServer.device
         localModelServerState = localModelServer.state
+    }
+
+    /// 装了显卡组件就用它；包里自带显卡版、没有独显或组件起不来时用包里的。
+    private var localModelHelperURL: URL {
+        let bundled = localModelServer.bundledHelperURL
+        guard localModelGPUName != nil, !gpuComponentFailed, !LocalModelServer.hasVulkan(helperURL: bundled) else {
+            return bundled
+        }
+        return gpuComponent.helperURL ?? bundled
+    }
+
+    /// 显卡组件连续起不来：换回 CPU 版接着翻译，并在「高级」里说明，不让翻译停掉。
+    private func fallBackToCPUIfNeeded(_ state: LocalModelServer.State) {
+        guard case .failed = state, localModelServer.helperURL != localModelServer.bundledHelperURL else { return }
+        gpuComponentFailed = true
+        localModelGPUError = LocalModelGPUComponentError.startFailed.localizedDescription
+        // 正在 `state` 的 didSet 里，等它走完再重启服务。
+        Task { [weak self] in self?.syncLocalModelServer() }
+    }
+
+    private func refreshGPUState() {
+        if localModelGPUName == nil {
+            localModelGPUState = .unsupported
+        } else if LocalModelServer.hasVulkan(helperURL: localModelServer.bundledHelperURL) {
+            localModelGPUState = .bundled
+        } else {
+            localModelGPUState = gpuComponent.helperURL == nil ? .available : .installed
+        }
+    }
+
+    func installGPUComponent() {
+        guard localModelGPUState == .available, gpuInstallTask == nil else { return }
+        localModelGPUError = nil
+        localModelGPUState = .downloading(0)
+        let component = gpuComponent
+        let report: @Sendable (Int64) -> Void = { [weak self] bytes in
+            let owner = self
+            Task { @MainActor in
+                guard let owner, owner.gpuInstallTask != nil else { return }
+                owner.localModelGPUState = .downloading(bytes)
+            }
+        }
+        gpuInstallTask = Task { [weak self] in
+            var failure: Error?
+            do {
+                try await component.install(progress: report)
+            } catch {
+                failure = error
+            }
+            guard let self else { return }
+            self.gpuInstallTask = nil
+            self.gpuComponentFailed = false
+            if let failure, !(failure is CancellationError) {
+                self.localModelGPUError = failure.localizedDescription
+            }
+            self.refreshGPUState()
+            self.syncLocalModelServer()
+        }
+    }
+
+    func cancelGPUComponentInstall() {
+        gpuInstallTask?.cancel()
+    }
+
+    func removeGPUComponent() {
+        guard localModelGPUState == .installed else { return }
+        localModelGPUError = nil
+        // 先换回包里的那份并停掉服务，再删正在用的文件。
+        if managesLocalModelServer { localModelServer.useHelper(localModelServer.bundledHelperURL) }
+        do {
+            try gpuComponent.remove()
+        } catch {
+            localModelGPUError = error.localizedDescription
+        }
+        gpuComponentFailed = false
+        refreshGPUState()
+        syncLocalModelServer()
     }
 
     /// 选定本地风格用哪一档。

@@ -559,6 +559,23 @@ extension InterfaceStrings {
             .compactMap { $0 }
             .joined(separator: " · ")
     }
+    var gpuRowLabel: String { isEnglish ? "GPU acceleration" : "显卡加速" }
+    var gpuRowDetail: String {
+        isEnglish
+            ? "Downloads a Vulkan version of the local model engine so it runs on your graphics card instead of the CPU. Nothing is installed system-wide."
+            : "下载 Vulkan 版的本地模型引擎，让它用显卡而不是 CPU 翻译。只装在 KEYI 自己的目录里，不改系统。"
+    }
+    func gpuInstall(_ size: String) -> String { isEnglish ? "Install Vulkan (\(size))" : "安装 Vulkan（\(size)）" }
+    var gpuInstalling: String { isEnglish ? "Installing…" : "正在安装…" }
+    var gpuInstalled: String { isEnglish ? "Installed" : "已安装" }
+    var gpuBundled: String { isEnglish ? "Built in" : "已内置" }
+    var gpuRemove: String { isEnglish ? "Remove" : "移除" }
+    var gpuUnpackFailed: String {
+        isEnglish ? "The downloaded Vulkan component is damaged; please try again" : "下载的 Vulkan 组件不完整，请重试"
+    }
+    var gpuStartFailed: String {
+        isEnglish ? "The Vulkan component could not start, so KEYI is using the CPU" : "Vulkan 组件没能启动，已改用 CPU"
+    }
     func cloudGroupDetail(_ engine: String) -> String {
         isEnglish ? "\(engine) · only the text being translated is sent" : "\(engine) · 只发送这一段待译文字"
     }
