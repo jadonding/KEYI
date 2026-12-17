@@ -84,7 +84,8 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     LLAMA_SHA256="291d99f3b6f45f67f73afe5381540f29928840a1a14d9c19d6595bd649a035fc"
 fi
 LLAMA_ARCHIVE="$BUILD_DIR/vendor/llama-$LLAMA_BUILD-bin-macos-$LLAMA_ARCH.tar.gz"
-LLAMA_SOURCE_DIR="$BUILD_DIR/vendor/llama-$LLAMA_BUILD"
+# 两种架构的包解压出来是同名目录，必须按架构分开放，否则会把另一种架构的旧文件打进包里。
+LLAMA_SOURCE_DIR="$BUILD_DIR/vendor/llama-$LLAMA_BUILD-$LLAMA_ARCH"
 LLAMA_HELPER_DIR="$APP_DIR/Contents/Helpers/llama"
 LLAMA_LIBRARIES=(
     libllama-server-impl.dylib
@@ -115,12 +116,19 @@ if [[ ! -f "$LLAMA_ARCHIVE" ]] \
     rm -rf "$LLAMA_SOURCE_DIR"
 fi
 if [[ ! -d "$LLAMA_SOURCE_DIR" ]]; then
-    tar -xzf "$LLAMA_ARCHIVE" -C "$BUILD_DIR/vendor"
+    rm -rf "$LLAMA_SOURCE_DIR.partial"
+    mkdir -p "$LLAMA_SOURCE_DIR.partial"
+    tar -xzf "$LLAMA_ARCHIVE" -C "$LLAMA_SOURCE_DIR.partial" --strip-components 1
+    mv "$LLAMA_SOURCE_DIR.partial" "$LLAMA_SOURCE_DIR"
 fi
 mkdir -p "$LLAMA_HELPER_DIR"
 # 包里的库名是指向带版本号文件的符号链接；按 @rpath 引用的名字复制实体文件。
 for LLAMA_FILE in llama-server "${LLAMA_LIBRARIES[@]}"; do
     cp -L "$LLAMA_SOURCE_DIR/$LLAMA_FILE" "$LLAMA_HELPER_DIR/$LLAMA_FILE"
+    if ! lipo "$LLAMA_HELPER_DIR/$LLAMA_FILE" -verify_arch "$(uname -m)"; then
+        echo "错误：$LLAMA_FILE 不是 $(uname -m) 架构，本地模型会无法启动。" >&2
+        exit 1
+    fi
 done
 # Helpers 里只能放代码，许可证放 Resources。
 mkdir -p "$APP_DIR/Contents/Resources/Licenses"

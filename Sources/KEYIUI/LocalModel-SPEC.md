@@ -79,7 +79,8 @@ tags:
 - **遗留进程**：`llama.pid` 记下进程号。启动和停止前先读它，只有 `proc_pidpath` 指向自带 helper
   （`…/Contents/Helpers/llama/llama-server`）时才发 SIGTERM，之后才删 pid 文件。
 - **打包与签名**：构建脚本下载固定版本并校验 sha256，只拷 `llama-server` 和它按 `@rpath` 引用的
-  10 个 dylib 到 `Contents/Helpers/llama/`，许可证放 `Contents/Resources/Licenses/`。每个文件用
+  dylib（arm64 10 个；x64 没有 Metal 库，9 个）到 `Contents/Helpers/llama/`，并核对每个文件与本机架构一致，
+  不符就让构建失败；两种架构的解压目录分开。许可证放 `Contents/Resources/Licenses/`。每个文件用
   hardened runtime 签名；本地签名没有 Team ID，development/adhoc 模式给 llama-server 加
   `com.apple.security.cs.disable-library-validation`，distribution 用同一 Developer ID，不加。
 
